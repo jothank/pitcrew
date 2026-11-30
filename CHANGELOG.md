@@ -49,6 +49,10 @@
   it is removed in Settings > Apps. Nothing comes ticked.
 - **Quarantine:** what was moved there can be restored to where it was (never over something new
   in its place) or deleted for good, with a confirmation.
+- **Disk space, more:** a map of the folder shown, in blocks sized by space (a click opens that
+  folder); duplicate files of 1 MB or more in the folder shown, compared by content, read only, with
+  "Show" selecting a copy in Explorer (hard links and OneDrive files kept online are never counted or
+  opened); and, as administrator, what grew or shrank since the previous reading of the same drive.
 - **Disk space:** a new page that reads a drive and shows what fills it, folder by folder (click a
   folder to go in, Up to go back), by kind of file, and its largest files, each with "Open" in
   Explorer. Read only: it deletes nothing. It never follows junctions, symlinks or mount points,

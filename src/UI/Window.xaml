@@ -754,7 +754,30 @@
                         <TextBlock x:Name="DiskWhereNote" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
                       </StackPanel>
                     </DockPanel>
+                    <!-- A map of the folder shown: each block's area is its size; a click opens that folder here -->
+                    <Border x:Name="DiskMapBox" Height="230" CornerRadius="10" ClipToBounds="True" Margin="0,0,0,12" Background="{DynamicResource SurfaceAlt}">
+                      <Canvas x:Name="DiskMap"/>
+                    </Border>
                     <ItemsControl x:Name="DiskFolders" Focusable="False" ItemTemplate="{StaticResource DiskRow}"/>
+                  </StackPanel>
+                </Border>
+                <!-- Since the last reading (only when one was saved: PitCrew as administrator) -->
+                <Border x:Name="DiskCompareCard" Style="{StaticResource AboutCard}" Visibility="Collapsed">
+                  <StackPanel>
+                    <TextBlock x:Name="DiskCompareTitle" Style="{StaticResource AboutHeading}"/>
+                    <TextBlock x:Name="DiskCompareNote" Style="{StaticResource AboutNote}" Margin="0,0,0,8"/>
+                    <ItemsControl x:Name="DiskChanges" Focusable="False" ItemTemplate="{StaticResource DiskRow}"/>
+                  </StackPanel>
+                </Border>
+                <!-- Duplicate files in the folder shown: read only; "Show" opens a copy in Explorer -->
+                <Border Style="{StaticResource AboutCard}">
+                  <StackPanel>
+                    <DockPanel>
+                      <Button x:Name="DiskFindDups" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="14,7" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="DiskDupTitle" Style="{StaticResource AboutHeading}" VerticalAlignment="Center" Margin="0"/>
+                    </DockPanel>
+                    <TextBlock x:Name="DiskDupNote" Style="{StaticResource AboutNote}" Margin="0,8,0,8"/>
+                    <ItemsControl x:Name="DiskDups" Focusable="False" ItemTemplate="{StaticResource DiskRow}"/>
                   </StackPanel>
                 </Border>
                 <Grid>

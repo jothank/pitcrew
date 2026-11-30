@@ -2022,6 +2022,131 @@ function Update-PcDiskDrives {
         })
 }
 
+$script:PcDiskCompare = $null   # what changed since the reading before (or the reason there is none)
+# Block colors on the map, from the palette, one per top-level piece (their insides are lighter)
+$script:PcDiskMapBrushes = @('Accent2', 'Accent', 'Good', 'Warn', 'Link', 'Bad')
+
+function Format-PcSignedBytes([int64]$Bytes) {
+    $text = Format-PcBytes ([Math]::Abs($Bytes))
+    if ($Bytes -gt 0) { "+$text" } elseif ($Bytes -lt 0) { "-$text" } else { $text }
+}
+
+function Show-PcDiskMap {
+    # The folder on screen as blocks sized by bytes; a click on a block opens that folder here
+    $Ui.DiskMap.Children.Clear()
+    if (-not $script:PcDiskScan -or $script:PcDiskTrail.Count -eq 0) { return }
+    $w = $Ui.DiskMapBox.ActualWidth; $h = $Ui.DiskMapBox.ActualHeight
+    if ($w -lt 40 -or $h -lt 40) { return }
+    $current = $script:PcDiskTrail[-1]
+    $rects = @(try { ConvertTo-PcTreemap -Node $current -Width $w -Height $h } catch { Write-PcLog "Disk map: $($_.Exception.Message)" 'Warn' })
+    # Each top-level piece keeps its color for everything drawn inside it
+    $colorOf = @{}
+    $next = 0
+    foreach ($r in $rects) {
+        $top = if ($r.Depth -eq 0) { $r } else { $null }
+        $key = if ($r.Depth -eq 0) { [string]$r.Path + '|' + $r.Name } else {
+            $n = $r.ParentNode
+            while ($n -and $n.Parent -and $n.Parent -ne $current) { $n = $n.Parent }
+            if ($n) { [string]$n.Path + '|' + $n.Name } else { '' }
+        }
+        if (-not $colorOf.ContainsKey($key)) { $colorOf[$key] = $script:PcDiskMapBrushes[$next % $script:PcDiskMapBrushes.Count]; $next++ }
+        $b = New-Object System.Windows.Controls.Border
+        $b.Width = [Math]::Max(0, $r.W - 2); $b.Height = [Math]::Max(0, $r.H - 2)
+        [System.Windows.Controls.Canvas]::SetLeft($b, $r.X + 1); [System.Windows.Controls.Canvas]::SetTop($b, $r.Y + 1)
+        $b.CornerRadius = '4'
+        $b.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, $(if ($r.IsOther -or $r.IsFile) { 'LineStrong' } else { $colorOf[$key] }))
+        $b.Opacity = if ($r.IsOther -or $r.IsFile) { 0.8 } elseif ($r.Depth -eq 0) { 0.85 } else { 0.55 }
+        $b.ToolTip = '{0}  ·  {1}' -f $r.Name, (Format-PcBytes $r.Bytes)
+        $b.Tag = $r
+        if ($r.Node -or ($r.ParentNode -and $r.ParentNode -ne $current)) { $b.Cursor = 'Hand' }
+        if ($r.W -ge 70 -and $r.H -ge 34) {
+            $t = New-Object System.Windows.Controls.TextBlock
+            $t.Text = '{0}{1}{2}' -f $r.Name, [Environment]::NewLine, (Format-PcBytes $r.Bytes)
+            $t.Margin = '6,4'
+            $t.FontSize = 11.5
+            $t.TextTrimming = 'CharacterEllipsis'
+            $t.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, 'AccentText')
+            $b.Child = $t
+        }
+        [void]$Ui.DiskMap.Children.Add($b)
+    }
+}
+
+function Invoke-PcDiskMapClick($Source) {
+    # The block clicked, or the folder holding a file or "other" block, opened here like a row
+    $el = $Source
+    while ($el -and -not ($el -is [System.Windows.Controls.Border] -and $el.Tag -is [PitCrew.TreemapRect])) { $el = [System.Windows.Media.VisualTreeHelper]::GetParent($el) }
+    if (-not $el) { return }
+    $r = $el.Tag
+    $current = $script:PcDiskTrail[-1]
+    $target = if ($r.Node) { $r.Node } else { $r.ParentNode }
+    if (-not $target -or $target -eq $current) { return }
+    $chain = @()
+    $n = $target
+    while ($n -and $n -ne $current) { $chain = @($n) + $chain; $n = $n.Parent }
+    if (-not $n) { return }
+    $script:PcDiskTrail += $chain
+    Show-PcDiskFolder
+}
+
+function Show-PcDiskCompare {
+    $c = $script:PcDiskCompare
+    if (-not $c) { $Ui.DiskCompareCard.Visibility = 'Collapsed'; return }
+    $Ui.DiskCompareCard.Visibility = 'Visible'
+    if ($c.Note) {
+        $Ui.DiskCompareTitle.Text = Get-PcText 'disk.compareHeading'
+        $Ui.DiskCompareNote.Text = $c.Note
+        $Ui.DiskChanges.ItemsSource = $null
+        return
+    }
+    $x = $c.Result
+    $Ui.DiskCompareTitle.Text = Get-PcText 'disk.compareTitle' -FormatArgs ([datetime]$x.BeforeTime).ToString('g')
+    $Ui.DiskCompareNote.Text = Get-PcText 'disk.compareTotal' -FormatArgs (Format-PcBytes $x.BeforeBytes), (Format-PcBytes $x.AfterBytes), (Format-PcSignedBytes $x.DeltaBytes)
+    $rows = @($x.Rows | Select-Object -First 12)
+    if ($rows.Count -eq 0) { $Ui.DiskCompareNote.Text += "`n" + (Get-PcText 'disk.compareNone') }
+    $Ui.DiskChanges.ItemsSource = @(foreach ($row in $rows) {
+            $detail = '{0}  ·  {1} → {2}' -f (Get-PcText "disk.change.$($row.Kind)"), (Format-PcBytes $row.BeforeBytes), (Format-PcBytes $row.AfterBytes)
+            New-PcItem @{ Icon = $script:PcDiskIcons.folder; Title = [string]$row.Path; Detail = $detail; Badge = Format-PcSignedBytes $row.DeltaBytes; Level = -1
+                LinkText = $(if ($row.Kind -ne 'gone') { Get-PcText 'disk.open' } else { '' }); Selectable = $false; Data = [pscustomobject]@{ Path = [string]$row.Path } }
+        })
+}
+
+function Invoke-PcFindDuplicates {
+    # Read only, in the folder on screen: same size, then the first and last bytes, then everything
+    if (-not $script:PcDiskScan) { return }
+    $root = $script:PcDiskTrail[-1].Path
+    $Ui.DiskDups.ItemsSource = $null
+    $work = { param($Sync, $Root) Find-PcDuplicateFiles -Root $Root -Sync $Sync }
+    Start-PcJob -Cancellable -Work $work -Arguments @{ Root = $root } -Status (Get-PcText 'disk.dupLooking') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'disk') { return }
+        Show-PcDuplicates $r[-1]
+    }
+}
+
+function Show-PcDuplicates($Found) {
+    $s = $Found.Summary
+    $notes = @()
+    if (@($Found.Groups).Count -eq 0) { $notes += Get-PcText 'disk.dupNone' -FormatArgs $Found.Root }
+    else { $notes += Get-PcText 'disk.dupSummary' -FormatArgs @($Found.Groups).Count, (Format-PcBytes $s.WastedBytes), $Found.Root }
+    if ($s.Cancelled) { $notes += Get-PcText 'disk.dupCancelled' }
+    elseif (-not $s.Complete) { $notes += Get-PcText 'disk.dupCapped' }
+    if ($s.Cloud -gt 0) { $notes += Get-PcText 'disk.dupCloud' -FormatArgs $s.Cloud }
+    if ($s.Skipped -gt 0) { $notes += Get-PcText 'disk.dupSkipped' -FormatArgs $s.Skipped }
+    $notes += Get-PcText 'disk.dupNote'
+    $Ui.DiskDupNote.Text = $notes -join "`n"
+    # The groups that would free the most, each with its copies; "Show" selects a copy in Explorer
+    $Ui.DiskDups.ItemsSource = @(foreach ($g in @($Found.Groups) | Select-Object -First 25) {
+            $files = @($g.Files)
+            New-PcItem @{ Icon = $script:PcDiskIcons.files; Title = Get-PcText 'disk.dupGroup' -FormatArgs $files.Count, (Format-PcBytes $g.Bytes), [IO.Path]::GetFileName($files[0])
+                Detail = Get-PcText 'disk.dupWasted' -FormatArgs (Format-PcBytes $g.WastedBytes); Badge = Format-PcBytes $g.WastedBytes; Level = -1; Selectable = $false }
+            foreach ($f in $files) {
+                New-PcItem @{ Icon = $script:PcDiskIcons.file; Title = [IO.Path]::GetFileName($f); Detail = [IO.Path]::GetDirectoryName($f); Badge = ''; Level = -1
+                    LinkText = Get-PcText 'disk.show'; Selectable = $false; Data = [pscustomobject]@{ Path = $f } }
+            }
+        })
+}
+
 function Show-PcDiskPage {
     $Ui.DiskPanel.Visibility = 'Visible'
     Update-PcDiskDrives
@@ -2033,10 +2158,25 @@ function Invoke-PcScanDisk {
     if (-not $root) { return }
     $Ui.DiskResult.Visibility = 'Collapsed'
     Set-PcItems @() 'disk.reading'
-    $work = { param($Sync, $Path) Invoke-PcDiskScan -Path $Path -Sync $Sync }
+    # The reading, then the one saved last time (read before this one replaces it), this one saved
+    # (administrator only) and what changed between the two
+    $work = {
+        param($Sync, $Path)
+        $scan = @(Invoke-PcDiskScan -Path $Path -Sync $Sync)[-1]
+        $before = try { Get-PcDiskSnapshot -Root $Path } catch { $null }
+        $saved = $false
+        if (-not $scan.Cancelled) { $saved = try { [bool](Save-PcDiskSnapshot -Result $scan) } catch { $false } }
+        $compare = if ($before -and -not $scan.Cancelled) { try { Compare-PcDiskSnapshot -Before $before -After $scan } catch { $null } }
+        [pscustomobject]@{ Scan = $scan; Compare = $compare; Saved = $saved }
+    }
     Start-PcJob -Cancellable -Work $work -Arguments @{ Path = $root } -Status (Get-PcText 'status.loading') -OnDone {
         param($r)
-        $script:PcDiskScan = $r[-1]
+        $res = $r[-1]
+        $script:PcDiskScan = $res.Scan
+        $script:PcDiskCompare = if ($res.Compare) { @{ Result = $res.Compare } }
+            elseif ($res.Saved) { @{ Note = Get-PcText 'disk.compareFirst' } }
+            elseif (-not $script:PcIsAdmin -and -not $res.Scan.Cancelled) { @{ Note = Get-PcText 'disk.compareNeedsAdmin' } }
+            else { $null }
         $script:PcDiskTrail = @($script:PcDiskScan.Root)
         if ($script:PcPage -eq 'disk') { Show-PcDiskResult }
     }
@@ -2077,6 +2217,11 @@ function Show-PcDiskResult {
     $notes += Get-PcText 'disk.note'
     $Ui.DiskSummaryNote.Text = $notes -join "`n"
     $Ui.DiskOpenHere.Content = Get-PcText 'disk.openHere'
+    Show-PcDiskCompare
+    $Ui.DiskDupTitle.Text = Get-PcText 'disk.dupTitle'
+    $Ui.DiskFindDups.Content = Get-PcText 'disk.dupButton'
+    $Ui.DiskDupNote.Text = Get-PcText 'disk.dupNote'
+    $Ui.DiskDups.ItemsSource = $null
     Show-PcDiskFolder
 }
 
@@ -2094,6 +2239,7 @@ function Show-PcDiskFolder {
             New-PcDiskRow $script:PcDiskIcons[$row.Kind] $row.Name $detail $row.Bytes $row.Percent $link $drill $row
         })
     Start-PcFadeIn $Ui.DiskFolders -Milliseconds 180
+    Show-PcDiskMap
 }
 
 function Open-PcDiskPath([string]$Path, [switch]$Select) {
@@ -2944,7 +3090,7 @@ function New-PcWindow {
         'DashBatteryRow', 'DashBatteryLabel', 'DashBatteryValue', 'DashBatteryBar',
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
-        'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
+        'DiskMapBox', 'DiskMap', 'DiskCompareCard', 'DiskCompareTitle', 'DiskCompareNote', 'DiskChanges', 'DiskFindDups', 'DiskDupTitle', 'DiskDupNote', 'DiskDups', 'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
         'KitsPanel', 'KitsTitle', 'KitTiles', 'MonitorPanel', 'MonitorTop', 'MonitorMid', 'MonCpuCard', 'MonMemCard', 'MonGpuCard', 'MonNetCard', 'MonDiskCard', 'MonCpuValue', 'MonCpuTitle', 'MonCpuBar', 'MonCoresTitle', 'MonCores', 'MonSystem', 'MonMemValue', 'MonMemTitle', 'MonMemBar', 'MonMemText', 'MonMemCommit',
         'MonGpuValue', 'MonGpuTitle', 'MonGpuBar', 'MonGpuName', 'MonEngines', 'MonGpuMem', 'MonNetTitle', 'MonNet', 'MonNetEmpty', 'MonDiskTitle', 'MonDisks', 'MonProcTitle', 'MonProcNote',
         'MonProcHeadName', 'MonProcHeadPid', 'MonProcHeadCpu', 'MonProcHeadMem', 'MonProcs', 'MonNote',  'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
@@ -3142,6 +3288,18 @@ function New-PcWindow {
     $Ui.DiskFolders.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
             param($s, $e)
             Invoke-PcDiskRowClick $e.OriginalSource
+        })
+    $Ui.DiskMapBox.Add_SizeChanged({ Show-PcDiskMap })
+    $Ui.DiskMap.Add_MouseLeftButtonUp({ param($s, $e) Invoke-PcDiskMapClick $e.OriginalSource })
+    $Ui.DiskFindDups.Add_Click({ Invoke-PcFindDuplicates })
+    # A copy shown selected in Explorer; a changed folder opened
+    $Ui.DiskDups.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            if ($e.OriginalSource.Tag -eq 'open' -and $e.OriginalSource.DataContext.Data) { Open-PcDiskPath $e.OriginalSource.DataContext.Data.Path -Select }
+        })
+    $Ui.DiskChanges.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            if ($e.OriginalSource.Tag -eq 'open' -and $e.OriginalSource.DataContext.Data) { Open-PcDiskPath $e.OriginalSource.DataContext.Data.Path }
         })
     $Ui.DiskFiles.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
             param($s, $e)

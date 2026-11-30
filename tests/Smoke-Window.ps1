@@ -359,7 +359,18 @@ Test-Page 'disk reading (a small folder)' {
         Write-Host "    went into $inside and back to $($Ui.DiskWhere.Text)"
         $ok = $ok -and $inside -eq $drill.Data.Path -and $Ui.DiskWhere.Text.TrimEnd([char]'\') -eq $script:PcDiskDrive.TrimEnd([char]'\')
     }
-    $ok
+    # Not an administrator here: nothing is saved, and the comparison card says why
+    $compare = "$($Ui.DiskCompareNote.Text)"
+    Write-Host "    compare: $($Ui.DiskCompareCard.Visibility) '$compare'"
+    $ok -and ($script:PcIsAdmin -or ($Ui.DiskCompareCard.Visibility -eq 'Visible' -and $compare -eq (Get-PcText 'disk.compareNeedsAdmin')))
+}
+Test-Page 'disk duplicates (read only)' { Invoke-PcFindDuplicates } {
+    param($items)
+    $rows = @($Ui.DiskDups.ItemsSource)
+    Write-Host "    $($rows.Count) rows | $($Ui.DiskDupNote.Text.Split("`n")[0])"
+    # Only "Show" links: nothing to delete from here
+    @($rows | Where-Object { $_.Title -like 'disk.*' -or $_.Detail -like 'disk.*' }).Count -eq 0 -and $Ui.DiskDupNote.Text -notlike 'disk.*' -and
+        @($rows | Where-Object { $_.LinkText -and $_.LinkText -ne (Get-PcText 'disk.show') }).Count -eq 0
 }
 Test-Page 'health page reads only' { Show-PcPage 'health' } {
     param($items)
