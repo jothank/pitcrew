@@ -38,19 +38,23 @@ disk cleanup, removal of preinstalled apps and driver updates from Windows Updat
 |---|---|
 | Dashboard | The first page: the PC at a glance (Windows, processor, memory, drives, last full start), memory in use, what PitCrew changed and is still in place, each change before and now, and totals from then on (space freed, apps removed, drivers installed, tweaks applied). Facts only: no score |
 | Automatic analysis | Pick a profile (Essentials, Gaming, More privacy) and PitCrew lists what it would tweak, clean, remove and take out of startup, each with how it comes back. Only safe tweaks (they can be undone) and cleanup (it can't) come ticked; you untick what you don't want, confirm that the choice is yours, and apply it all in one go |
+| Quick search | Ctrl+K (or the box at the top) finds any page or setting by name, accents and case aside, and opens it. It only opens pages: nothing is applied from it |
 | Performance | Power plans (desktops), hibernation and Fast Startup, game recording, mouse acceleration, windowed games, GPU scheduling, background apps and more |
 | Privacy | Diagnostic data, telemetry service and tasks, ads and suggestions, Copilot, Recall, Widgets, location, Edge/Firefox/Brave data collection and more |
 | Explorer & taskbar | File extensions, classic context menu, taskbar alignment and buttons, End Task, dark mode and more |
 | Startup apps | Turn programs that open with Windows on or off, the same way Task Manager does |
 | Presets and profiles | "Essentials", "Gaming" and "More privacy" only tick boxes for you to review; export what's applied on one PC and import it on another |
 | Cleanup | Temp files, Windows Update downloads, Delivery Optimization cache, error reports, crash dumps, Recycle Bin, with sizes shown first |
+| Disk space | What fills each drive, folder by folder (click to go in), by kind of file and its largest files, with "Open" in Explorer. Read only: deletes nothing; never follows junctions, counts OneDrive cloud-only files apart, and can be cancelled |
 | Memory | How much RAM is in use and which programs use the most, with a polite way to close them (like clicking X); schedules Windows' own memory test. No "RAM cleaner": see why in [docs/NOT-INCLUDED.md](docs/NOT-INCLUDED.md) |
+| Game mode | For a gaming session: High performance power plan, search indexing paused and the apps you tick closed. One click, or closing PitCrew, puts the plan and the indexing back; if PitCrew closes halfway, the next start puts them back. Not in History, and closed apps are not reopened |
 | Maintenance | Repair system files (DISM + SFC), remove old update files, optimize drives (TRIM on SSDs, defragmentation on hard disks), check drives for errors (read-only), disk health report, clear the DNS cache, back up all drivers |
 | Built-in apps | Remove or reinstall 30 preinstalled apps, each labelled "safe" or "read before removing" |
 | Update programs | Installed programs with a newer version in winget (Microsoft's package manager), updated in one go when you tick them. PitCrew downloads nothing itself: winget fetches each installer from the address in its catalog and checks the file. Searching goes online only when you click. Updates can't be undone from PitCrew |
 | Drivers | Windows Update drivers, with a check that each one is really newer, a backup of the ones replaced, and a link to your motherboard maker |
 | Device power | Every device Windows may turn off to save power (Wi-Fi, network, Bluetooth, keyboard, mouse, USB), in one list: keep the ones that drop out always on, with Undo. The same box as Device Manager's Power Management tab |
 | Security & privacy | Antivirus, firewall, Secure Boot, TPM, BitLocker, UAC, memory integrity and Smart App Control on or off; days since the last Windows update; which apps used the camera, microphone and location, and when; which programs wait for network connections. Facts only, read from Windows: no score, nothing changed |
+| Health | How the battery (wear: capacity today against new, charge cycles), the drives (health, SSD wear, temperature, errors), Windows stability and startup time have been doing over the last weeks, in charts, from what Windows already records. Facts only: no score, nothing changed |
 | Restore points | See existing points, create one now, open System Restore; before applying, PitCrew offers to create one (checked by default) |
 | History | Everything PitCrew changed, with Undo |
 

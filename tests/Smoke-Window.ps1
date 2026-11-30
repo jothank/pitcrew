@@ -268,6 +268,59 @@ Test-Page 'new-version box unticked' {
     param($items)
     (Get-PcPreference 'UpdateCheck') -eq 'off' -and $Ui.UpdateBar.Visibility -eq 'Collapsed'
 }
+Test-Page 'disk page lists the drives' { Show-PcPage 'disk' } {
+    param($items)
+    $drives = @($Ui.DiskDrives.ItemsSource)
+    foreach ($d in $drives) { Write-Host "    $($d.Title) $($d.Detail) | $($d.Badge) | $($d.Level)%" }
+    # Nothing is read until the click
+    $drives.Count -gt 0 -and @($drives | Where-Object IsSelected).Count -eq 1 -and $Ui.DiskResult.Visibility -eq 'Collapsed' -and
+        $Ui.EmptyText.Visibility -eq 'Visible' -and $Ui.PrimaryAction.IsEnabled
+}
+Test-Page 'disk reading (a small folder)' {
+    # A whole drive takes minutes; the same page code on a small folder that has subfolders
+    $script:PcDiskDrive = Join-Path $env:WINDIR 'System32\drivers'
+    Invoke-PcScanDisk
+} {
+    param($items)
+    $rows = @($Ui.DiskFolders.ItemsSource)
+    $types = @($Ui.DiskTypes.ItemsSource)
+    $files = @($Ui.DiskFiles.ItemsSource)
+    Write-Host "    $($Ui.DiskWhere.Text): $($Ui.DiskWhereNote.Text)"
+    foreach ($r in $rows | Select-Object -First 4) { Write-Host "    [$($r.Badge)] $($r.Title) | $($r.Detail)" }
+    Write-Host "    types: $(($types | ForEach-Object { '{0} {1}' -f $_.Title, $_.Badge }) -join ', ')"
+    $drill = @($rows | Where-Object Selectable) | Select-Object -First 1
+    $ok = $rows.Count -gt 0 -and $types.Count -gt 0 -and $files.Count -gt 0 -and $Ui.DiskResult.Visibility -eq 'Visible' -and
+        @($rows + $types + $files | Where-Object { $_.Title -like 'disk.*' -or $_.Detail -like 'disk.*' }).Count -eq 0
+    if ($drill) {
+        # Into a folder and back up, without reading the disk again
+        Invoke-PcDiskRowClick ([pscustomobject]@{ DataContext = $drill; Tag = 'drill' })
+        $inside = $Ui.DiskWhere.Text
+        $Ui.DiskUp.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        Write-Host "    went into $inside and back to $($Ui.DiskWhere.Text)"
+        $ok = $ok -and $inside -eq $drill.Data.Path -and $Ui.DiskWhere.Text.TrimEnd([char]'\') -eq $script:PcDiskDrive.TrimEnd([char]'\')
+    }
+    $ok
+}
+Test-Page 'health page reads only' { Show-PcPage 'health' } {
+    param($items)
+    $charts = @($Ui.HealthCharts.ItemsSource)
+    foreach ($i in $items) { Write-Host "    [$($i.Badge)] $($i.Title): $(($i.Detail -split "`n")[0])" }
+    foreach ($c in $charts) { Write-Host "    chart $($c.Title): $(@($c.Data).Count) bars, $($c.Badge) .. $($c.Tag)" }
+    $texts = @($items | ForEach-Object { $_.Title; $_.Detail; $_.Badge }) + @($charts | ForEach-Object { $_.Title; $_.Detail })
+    $items.Count -gt 0 -and @($texts | Where-Object { $_ -like 'health.*' }).Count -eq 0 -and
+        ($charts.Count -eq 0) -eq ($Ui.HealthCharts.Visibility -eq 'Collapsed')
+}
+Test-Page 'game mode page reads only' { Show-PcPage 'gamemode' } {
+    param($items)
+    $plan = @($items | Where-Object Id -eq 'plan') | Select-Object -First 1
+    $indexing = @($items | Where-Object Id -eq 'indexing') | Select-Object -First 1
+    Write-Host "    plan: $($plan.Detail)"
+    Write-Host "    indexing: $($indexing.Detail) | apps: $(@($items | Where-Object Id -eq 'app').Count)"
+    # Only the plan may come ticked; opening the page writes no game mode file
+    $plan -and $indexing -and -not $indexing.IsSelected -and @($items | Where-Object { $_.Id -eq 'app' -and $_.IsSelected }).Count -eq 0 -and
+        -not (Test-Path -LiteralPath (Join-Path $Pc.DataDir 'gamemode.json')) -and $Ui.PrimaryAction.Content -eq (Get-PcText 'button.gameModeOn') -and
+        $Ui.GameChip.Visibility -eq 'Collapsed'
+}
 Test-Page 'quick search: a page' {
     Open-PcPalette
     $Ui.PaletteBox.Text = Get-PcText 'nav.memory'

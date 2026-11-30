@@ -41,6 +41,10 @@ src/Modules/Dashboard.ps1   the dashboard: PC summary, before and now from the j
 src/Modules/Analysis.ps1    the automatic analysis: recommendations from the presets, and applying them in one go
 src/Modules/Updates.ps1     program updates through winget: reading its table, running the upgrades
 src/Modules/Security.ps1    security and privacy facts (protections, camera/mic/location use, listening ports)
+src/Modules/DiskSpace.ps1   disk space: a C# scanner of a drive or folder, the folder tree, kinds of files, largest files
+src/Modules/Health.ps1      health over time from what Windows records: battery wear, drives, stability, boot times
+src/Modules/GameMode.ps1    game mode: power plan and search indexing for a session, put back on the way out
+tests/Cases/*.Tests.ps1     tests of the newer modules, one file each, run by tests/Run-Tests.ps1
 .github/workflows/build.yml tests and builds on GitHub Actions; signs PitCrew.exe for version tags (docs/SIGNING.md)
 .github/signpath/           copy of the SignPath artifact configuration (what gets signed, and its checks)
 ```
@@ -164,6 +168,17 @@ runspace, loads `src/Load.ps1` again with the same context, and runs the work th
 timer polls the job and calls its `OnDone` handler on the UI thread. One job runs at a time and the
 window can't be closed while it runs.
 
+A job started with `-Cancellable` shows a Cancel link; it sets `$Sync.Cancel`, which the work
+checks and then returns what it has (the disk reading does). A job can set `$Sync.Percent`
+(0-100); the window's taskbar button shows it (`TaskbarItemInfo`), a moving bar when the job doesn't
+know, and red for a moment when the job fails.
+
+Quick search (Ctrl+K, or the box at the top) is a layer over the window that searches the pages in
+the navigation (name, then description) and the settings of the tweak pages, accents and case
+aside (`Find-PcPaletteEntries`). Picking an entry only selects its page in the navigation, and for
+a setting types its name in the page's search box; it never calls an action, so confirmations and
+the administrator check stay where they are. It doesn't open while a job runs.
+
 ## Themes, dialogs and preferences
 
 `src/UI/Theme.xaml` holds the shared styles (buttons, check boxes, combo boxes, scroll bars) and the
@@ -172,6 +187,13 @@ parsing, and `Set-PcTheme` swaps the palette for the dark one at run time, so ev
 XAML must be a `DynamicResource` (a test fails on any hard-coded color or `StaticResource` color).
 "Automatic" follows the Windows app mode (`AppsUseLightTheme`); the title bar follows through the
 DWM dark-mode attribute.
+
+Palette colors may be `#AARRGGBB` for see-through ones (the selected page, the glows). Glows and
+gradients never hard-code a color: a plain palette color is shaped by an opacity mask (a radial one
+for the soft light behind the window and in a card's corner, a linear one that fades the accent in
+over `Accent2` in the `Meter` progress bars). Icons come from Segoe Fluent Icons on Windows 11 and
+Segoe MDL2 Assets on Windows 10 (same code points), named in `IconFont`. Page changes fade and slide
+in (`Start-PcFadeIn`), skipped when Windows' own animations are off and in `tests/Render-Window.ps1`.
 
 Messages and confirmations are PitCrew's own dialogs, themed like the window, with selectable text
 (errors can be copied into an issue). A confirmation answers No to Enter and Esc.
@@ -366,6 +388,60 @@ anything, and shows them without a score:
   program with the services in it; bound to every address or to a network address means other
   machines can reach it if the firewall lets them, and the page says that waiting on a port isn't
   being open to the internet.
+
+## Disk space
+
+`src/Modules/DiskSpace.ps1`. The scanner is C# (`PitCrew.DiskScanner`, compiled once with
+`Add-Type`): an explicit stack instead of recursion, one node per folder (never per file), the N
+largest files and a total per kind of file. A folder whose reparse tag is a name surrogate
+(junctions, symlinks, mount points) is never entered and a file symlink counts 0, so there are no
+loops and nothing outside the root is counted; OneDrive placeholders carry a reparse point too but
+are not name surrogates, so they are read, and a file that is only in the cloud (recall on data
+access / recall on open / offline) adds to `CloudBytes`, not to the size. A folder that can't be
+listed is marked and counted. The job passes its `Sync`: the scanner writes the status and, for a
+drive root, the percentage of the used space read, and stops when `Cancel` is set, keeping what it
+has. The page keeps the tree in memory and walks it without reading the disk again; "Open" goes
+through `Open-PcInExplorer`, which takes only an existing local path (no UNC, device path,
+alternate stream or wildcard) and hands `explorer.exe` from the Windows folder one quoted argument.
+Sizes are logical sizes: hard links (WinSxS) can make the total pass the used space.
+
+## Health
+
+`src/Modules/Health.ps1`, the same split as Security: `Get-PcHealthFacts` reads each part on its
+own, `ConvertTo-PcHealthCards` and `ConvertTo-PcHealthCharts` turn facts into cards and bars without
+touching the system. Everything comes from histories Windows keeps, so opening the page records
+nothing: battery capacity (root\wmi BatteryStaticData / BatteryFullChargedCapacity /
+BatteryCycleCount) and its history (`powercfg /batteryreport /xml`, only as administrator, written
+into a new folder under the trusted data folder and deleted right after, never `%TEMP%`), the
+Reliability Monitor (`Win32_ReliabilityStabilityMetrics` per day, `Win32_ReliabilityRecords` of the
+last 30 days filtered in WQL and sorted by source and event id), boot times (event 100 of
+Diagnostics-Performance, administrator only) and each drive's reliability counters
+(`MSFT_StorageReliabilityCounter`, administrator only). Thresholds are stated in the code: battery
+wear from 20% warns and from 40% is bad (end of life is 80% of the design capacity), a stability
+index under 5 warns, a drive at 90% wear or at its rated temperature warns. Windows' own stability
+index is shown as such ("6.1 of 10"); PitCrew adds no score.
+
+## Game mode
+
+`src/Modules/GameMode.ps1`. Turning it on can switch to High performance (or Ultimate performance
+when only that one is listed), stop the Windows Search service (`WSearch`, the only service it may
+touch) and politely close the apps the user ticks (`Close-PcProcessWindows`, the Memory page's
+rules). Nothing comes ticked except the plan, the part that is always put back.
+
+It is temporary, so it never touches the undo journal. `gamemode.json` in the data folder records
+the plan it replaced, the plan it set and the service it stopped, plus the PID and start time of
+the PitCrew that did it. The file is written (temp file + `File.Replace`, under the journal lock)
+**before** anything changes, then again with what really changed; when nothing changed it is
+removed and game mode stays off. Reading it keeps only known plan GUIDs and services, and a file
+that can't be read is discarded without acting on it.
+
+Turning it off (the button, closing the window, or the next start after a crash or restart, when
+the PitCrew that turned it on is gone) puts back only what is still as game mode left it: the old
+plan if the plan in use is still the one it set and the old one still exists, and Search if it is
+still stopped and not disabled since. A change the user made meanwhile stays. The file is removed
+even when a part fails, so a later start never undoes something the user set since. Apps it closed
+are not opened again. The power plan calls are the ones the tweaks use (faked in the tests); the
+service calls refuse to run while the registry is redirected.
 
 ## New-version notice
 

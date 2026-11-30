@@ -678,7 +678,9 @@ try {
         foreach ($f in 'desktop', 'laptop') { $used += "dashboard.$f" }
         foreach ($s in $script:PcStartTypes.Keys) { $used += "dashboard.start.$s" }
         foreach ($u in 'history', 'none', 'reinstall', 'startup') { $used += "analysis.undo.$u" }
-        foreach ($p in 'updates', 'security') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($r in 'path', 'size', 'files', 'folders', 'time', 'cloud', 'denied') { $used += "disk.row.$r" }
+        foreach ($s in 'disk', 'health', 'gamemode', 'updates') { $used += "dashboard.short.$s" }
         foreach ($res in @($script:PcWingetResults.Values) + 'updated', 'failed' | Sort-Object -Unique) { $used += "updates.result.$res" }
         foreach ($fw in 'Domain', 'Private', 'Public') { $used += "security.fw.$fw" }
         foreach ($cap in $script:PcCapabilities) { $used += "security.cap.$cap" }
@@ -686,6 +688,8 @@ try {
         foreach ($t in 'auto', 'light', 'dark') { $used += "theme.$t" }
         foreach ($g in 'start', 'optimize', 'system', 'pitcrew') { $used += "nav.group.$g" }
         foreach ($k in 'page', 'tweak') { $used += "search.$k" }
+        foreach ($p in 'restored', 'changed', 'missing', 'failed') { $used += "gamemode.off.plan.$p" }
+        foreach ($s in 'restored', 'already', 'changed', 'missing', 'failed') { $used += "gamemode.off.indexing.$s" }
         foreach ($r in 'safe', 'caution') { $used += "apps.risk.$r" }
         $used += 'link.vendor', 'link.community'
         foreach ($c in $script:PcCleanupTargets) { $used += "cleanup.$($c.Id).detail" }
@@ -1586,6 +1590,12 @@ try {
         $out = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'tests\Devices-Real.ps1') 2>&1
         Assert-Equal 0 $LASTEXITCODE ("device switch failed:`n" + (($out | Select-String 'FAIL' -CaseSensitive) -join "`n"))
         foreach ($line in @($out | Select-String '^\s+(ok|skip|info)\s')) { Write-Host "        devices: $($line.Line.Trim())" -ForegroundColor DarkGray }
+    }
+
+    # Tests of newer modules, one file each, run in this same scope (Test-Case, Assert-*, fakes, $root)
+    foreach ($cases in @(Get-ChildItem (Join-Path $PSScriptRoot 'Cases') -Filter *.Tests.ps1 -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        Write-Host "`n$($cases.BaseName -replace '\.Tests$', '')" -ForegroundColor Cyan
+        . $cases.FullName
     }
 
     Test-Case 'every .ps1 file is saved as UTF-8 with BOM (needed by Windows PowerShell 5.1)' {

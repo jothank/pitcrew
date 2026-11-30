@@ -295,6 +295,137 @@
         </DataTemplate.Triggers>
       </DataTemplate>
 
+      <!-- A card that is a button (drive tiles): hover and the ticked state show on its border -->
+      <Style x:Key="TileButton" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Frame" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="16,13">
+                <ContentPresenter/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource LineStrong}"/></Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                  <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                </DataTrigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.55"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <!-- One drive (PitCrew.ListItem: Title "C:", Detail label and file system, Badge free space, Level used %) -->
+      <DataTemplate x:Key="DriveTile">
+        <Button Tag="drive" Style="{StaticResource TileButton}" Width="230" Margin="0,0,12,12">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Left" Text="&#xEDA2;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Meta}" Foreground="{DynamicResource Faint}" FontSize="11.5" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+            <ProgressBar Style="{StaticResource Meter}" Value="{Binding Level}" Margin="0,10,0,7"/>
+            <TextBlock Text="{Binding Badge}" Foreground="{DynamicResource Body}" FontSize="12"/>
+          </StackPanel>
+        </Button>
+      </DataTemplate>
+      <!-- A shortcut on the dashboard (PitCrew.ListItem: Icon, Title, Detail, Id = the page) -->
+      <DataTemplate x:Key="ShortcutTile">
+        <Button Tag="shortcut" Style="{StaticResource TileButton}" Margin="0,0,12,12">
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="11" Background="{DynamicResource AccentSoft}" Margin="0,0,12,0" VerticalAlignment="Top">
+              <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+            </StackPanel>
+          </DockPanel>
+        </Button>
+      </DataTemplate>
+      <!-- A folder, a file or a kind of file on the disk page. The row opens the folder (Tag "drill",
+           only when Selectable); "Open" shows it in Explorer (Tag "open"). Level = share 0-100, -1 hides the meter. -->
+      <DataTemplate x:Key="DiskRow">
+        <Button x:Name="Row" Tag="drill" Cursor="Hand" Focusable="True" Margin="0,1">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Bg" Background="Transparent" CornerRadius="10" Padding="10,8">
+                <ContentPresenter/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceAlt}"/></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceAlt}"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource SurfaceAlt}" Margin="0,0,12,0" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource Body}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <ProgressBar x:Name="Share" Style="{StaticResource Meter}" Height="6" Value="{Binding Level}" Margin="0,6,0,5"/>
+              <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Faint}" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="{Binding Badge}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,6,0"/>
+            <Button x:Name="OpenButton" Grid.Column="3" Tag="open" Style="{StaticResource LinkButton}" Content="{Binding LinkText}" VerticalAlignment="Center"/>
+          </Grid>
+        </Button>
+        <DataTemplate.Triggers>
+          <DataTrigger Binding="{Binding Selectable}" Value="False">
+            <Setter TargetName="Row" Property="Cursor" Value="Arrow"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Level}" Value="-1">
+            <Setter TargetName="Share" Property="Visibility" Value="Collapsed"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding LinkText}" Value="">
+            <Setter TargetName="OpenButton" Property="Visibility" Value="Collapsed"/>
+          </DataTrigger>
+        </DataTemplate.Triggers>
+      </DataTemplate>
+      <!-- A bar chart (PitCrew.ListItem: Title, Detail = note, Badge / Tag = first / last label,
+           Data = the bars, each a ListItem with Level = height in pixels, Detail = tooltip, BadgeKind = color) -->
+      <DataTemplate x:Key="ChartCard">
+        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="16" Padding="20,16" Margin="0,0,0,14">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Meta}" Foreground="{DynamicResource Faint}" FontSize="11.5" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+            </DockPanel>
+            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12" FontSize="12"/>
+            <Border Height="110" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+              <ItemsControl ItemsSource="{Binding Data}" Focusable="False" VerticalAlignment="Bottom">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border x:Name="Bar" Height="{Binding Level}" VerticalAlignment="Bottom" Margin="1.5,0" CornerRadius="3,3,0,0" Background="{DynamicResource Accent2}" ToolTip="{Binding Detail}"/>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding BadgeKind}" Value="warn"><Setter TargetName="Bar" Property="Background" Value="{DynamicResource Warn}"/></DataTrigger>
+                      <DataTrigger Binding="{Binding BadgeKind}" Value="bad"><Setter TargetName="Bar" Property="Background" Value="{DynamicResource Bad}"/></DataTrigger>
+                      <DataTrigger Binding="{Binding BadgeKind}" Value="good"><Setter TargetName="Bar" Property="Background" Value="{DynamicResource Good}"/></DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+            <DockPanel Margin="0,6,0,0">
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Tag}" Foreground="{DynamicResource Faint}" FontSize="11.5"/>
+              <TextBlock Text="{Binding Badge}" Foreground="{DynamicResource Faint}" FontSize="11.5"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </DataTemplate>
+
       <!-- Soft colored light behind the content; a radial mask shapes a plain theme color into a glow -->
       <!-- The same light from the top right corner of a card, inside its rounded edge -->
       <RadialGradientBrush x:Key="CornerGlowMask" Center="1,0" GradientOrigin="1,0" RadiusX="0.75" RadiusY="1.3">
@@ -345,7 +476,9 @@
           <ListBoxItem x:Name="NavExplorer" Tag="explorer"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEC50;"/><TextBlock x:Name="NavExplorerText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavStartup" Tag="startup"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7E8;"/><TextBlock x:Name="NavStartupText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavCleanup" Tag="cleanup"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE74D;"/><TextBlock x:Name="NavCleanupText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavDisk" Tag="disk"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEDA2;"/><TextBlock x:Name="NavDiskText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavMemory" Tag="memory"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE964;"/><TextBlock x:Name="NavMemoryText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavGamemode" Tag="gamemode"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7FC;"/><TextBlock x:Name="NavGamemodeText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupSystem" Style="{StaticResource NavGroup}"/></ListBoxItem>
           <ListBoxItem x:Name="NavMaintenance" Tag="maintenance"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE90F;"/><TextBlock x:Name="NavMaintenanceText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavApps" Tag="apps"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE74C;"/><TextBlock x:Name="NavAppsText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
@@ -353,6 +486,7 @@
           <ListBoxItem x:Name="NavDrivers" Tag="drivers"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE950;"/><TextBlock x:Name="NavDriversText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavDevices" Tag="devices"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE772;"/><TextBlock x:Name="NavDevicesText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavSecurity" Tag="security"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEA18;"/><TextBlock x:Name="NavSecurityText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavHealth" Tag="health"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEB51;"/><TextBlock x:Name="NavHealthText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupPitCrew" Style="{StaticResource NavGroup}"/></ListBoxItem>
           <ListBoxItem x:Name="NavRestore" Tag="restore"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE777;"/><TextBlock x:Name="NavRestoreText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavHistory" Tag="history"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE81C;"/><TextBlock x:Name="NavHistoryText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
@@ -375,6 +509,23 @@
       <DockPanel Grid.Row="0" Margin="28,18,28,0">
         <ComboBox x:Name="ThemeBox" DockPanel.Dock="Right" Style="{StaticResource TopBox}"/>
         <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" Style="{StaticResource TopBox}"/>
+        <!-- While game mode is on, on every page; a click opens its page -->
+        <Button x:Name="GameChip" DockPanel.Dock="Right" Cursor="Hand" Margin="8,0,0,0" Visibility="Collapsed">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Frame" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="12" Padding="12,7">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource AccentInk}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </StackPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.85"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+          <TextBlock x:Name="GameChipText" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+        </Button>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="400"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Button x:Name="QuickSearch" Cursor="IBeam" Focusable="True">
@@ -516,6 +667,9 @@
                   </Grid>
                 </Border>
               </Grid>
+              <ItemsControl x:Name="DashShortcuts" Focusable="False" ItemTemplate="{StaticResource ShortcutTile}" Margin="0,0,-12,2">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              </ItemsControl>
               <Border Style="{StaticResource AboutCard}">
                 <StackPanel>
                   <TextBlock x:Name="DashSystemTitle" Style="{StaticResource AboutHeading}"/>
@@ -560,6 +714,76 @@
               </Border>
               <TextBlock x:Name="AnalysisSummary" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
             </StackPanel>
+            <!-- Disk space (src\Modules\DiskSpace.ps1): the drives, then what the chosen one holds,
+                 folder by folder, its kinds of files and its largest files -->
+            <StackPanel x:Name="DiskPanel" Visibility="Collapsed">
+              <ItemsControl x:Name="DiskDrives" Focusable="False" ItemTemplate="{StaticResource DriveTile}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              </ItemsControl>
+              <StackPanel x:Name="DiskResult" Visibility="Collapsed" Margin="0,2,0,0">
+                <Border Style="{StaticResource AboutCard}">
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                      <Button x:Name="DiskOpenHere" DockPanel.Dock="Right" Style="{StaticResource LinkButton}"/>
+                      <Button x:Name="DiskUp" DockPanel.Dock="Left" Style="{StaticResource LinkButton}" Margin="-8,0,8,0" Padding="8,5">
+                        <TextBlock Text="&#xE72B;" FontFamily="{StaticResource IconFont}" FontSize="13"/>
+                      </Button>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="DiskWhere" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="DiskWhereNote" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <ItemsControl x:Name="DiskFolders" Focusable="False" ItemTemplate="{StaticResource DiskRow}"/>
+                  </StackPanel>
+                </Border>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <Border Grid.Column="0" Style="{StaticResource AboutCard}">
+                    <StackPanel>
+                      <TextBlock x:Name="DiskTypesTitle" Style="{StaticResource AboutHeading}"/>
+                      <ItemsControl x:Name="DiskTypes" Focusable="False" ItemTemplate="{StaticResource DiskRow}"/>
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="2" Style="{StaticResource AboutCard}">
+                    <StackPanel>
+                      <TextBlock x:Name="DiskSummaryTitle" Style="{StaticResource AboutHeading}"/>
+                      <ItemsControl x:Name="DiskSummary" Focusable="False" ItemTemplate="{StaticResource FactRow}"/>
+                      <TextBlock x:Name="DiskSummaryNote" Style="{StaticResource AboutNote}"/>
+                    </StackPanel>
+                  </Border>
+                </Grid>
+                <Border Style="{StaticResource AboutCard}">
+                  <StackPanel>
+                    <TextBlock x:Name="DiskFilesTitle" Style="{StaticResource AboutHeading}"/>
+                    <ItemsControl x:Name="DiskFiles" Focusable="False" ItemTemplate="{StaticResource DiskRow}"/>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+            <!-- Game mode (src\Modules\GameMode.ps1): its state in big, the choices follow in Items -->
+            <Border x:Name="GameHero" Style="{StaticResource AboutCard}" Padding="0" Visibility="Collapsed">
+              <Grid>
+                <Border x:Name="GameHeroGlow" CornerRadius="16" Background="{DynamicResource Glow}" OpacityMask="{StaticResource CornerGlowMask}" IsHitTestVisible="False" Opacity="0.5"/>
+                <DockPanel Margin="20,18">
+                  <Border DockPanel.Dock="Left" Width="52" Height="52" CornerRadius="15" Background="{DynamicResource AccentSoft}" Margin="0,0,16,0" VerticalAlignment="Top">
+                    <TextBlock Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="24" Foreground="{DynamicResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <Ellipse x:Name="GameHeroDot" Width="9" Height="9" Fill="{DynamicResource Faint}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                      <TextBlock x:Name="GameHeroTitle" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="GameHeroText" Style="{StaticResource AboutBody}" Margin="0,6,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Grid>
+            </Border>
+            <!-- Health (src\Modules\Health.ps1): what Windows kept over time, as bars; the cards follow in Items -->
+            <ItemsControl x:Name="HealthCharts" Focusable="False" ItemTemplate="{StaticResource ChartCard}" Visibility="Collapsed"/>
             <!-- About page: filled by Show-PcAbout; links come from $script:PcLinks -->
             <StackPanel x:Name="AboutPanel" Visibility="Collapsed" MaxWidth="880" HorizontalAlignment="Left" Margin="0,0,0,8">
               <Border Background="{DynamicResource Hero}" CornerRadius="16" Margin="0,0,0,14">
@@ -694,6 +918,8 @@
             <ProgressBar x:Name="Busy" Width="90" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,12,0"
                          Foreground="{DynamicResource Accent}" Background="{DynamicResource Track}" BorderThickness="0"/>
             <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="460" VerticalAlignment="Center"/>
+            <!-- Only for jobs that can stop halfway (reading a whole drive) -->
+            <Button x:Name="CancelJob" Style="{StaticResource LinkButton}" Margin="10,0,0,0" Visibility="Collapsed"/>
           </StackPanel>
         </DockPanel>
       </Border>

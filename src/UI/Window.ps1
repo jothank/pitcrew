@@ -13,8 +13,13 @@ namespace PitCrew {
         public event PropertyChangedEventHandler PropertyChanged;
         void Notify(string name) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(name)); }
 
-        string title = "", detail = "", badge = "", badgeKind = "neutral", tag = "", tagKind = "neutral", meta = "", link, linkText = "";
+        string title = "", detail = "", badge = "", badgeKind = "neutral", tag = "", tagKind = "neutral", meta = "", link, linkText = "", icon = "";
         bool isSelected, isEnabled = true, selectable = true;
+        double level;
+        // A number for templates that draw it: a meter's 0-100, a chart bar's height in pixels
+        public double Level { get { return level; } set { level = value; Notify("Level"); } }
+        // A Segoe Fluent Icons / MDL2 character
+        public string Icon { get { return icon; } set { icon = value; Notify("Icon"); } }
 
         public string Id { get; set; }
         public object Data { get; set; }
@@ -144,7 +149,8 @@ $script:PcJobBootstrap = {
 # --- Infrastructure -----------------------------------------------------------------------------
 
 function Start-PcJob {
-    param([Parameter(Mandatory)][scriptblock]$Work, [hashtable]$Arguments = @{}, [Parameter(Mandatory)][scriptblock]$OnDone, [string]$Status)
+    # -Cancellable: the job reads $Sync.Cancel and stops early; a Cancel link shows while it runs
+    param([Parameter(Mandatory)][scriptblock]$Work, [hashtable]$Arguments = @{}, [Parameter(Mandatory)][scriptblock]$OnDone, [string]$Status, [switch]$Cancellable)
     # One job at a time: a second one would orphan the first and its OnDone would never run
     if ($script:PcJob) { Write-PcLog 'Start-PcJob ignored: another job is running' 'Warn'; return }
     $sync = [hashtable]::Synchronized(@{ Status = $Status })
@@ -161,6 +167,7 @@ function Start-PcJob {
         AddArgument($jobArgs)
     $script:PcJob = @{ PS = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone; Sync = $sync }
     Set-PcBusy $true $Status
+    if ($Cancellable) { $Ui.CancelJob.IsEnabled = $true; $Ui.CancelJob.Visibility = 'Visible' }
 }
 
 function Complete-PcJob {
@@ -173,6 +180,7 @@ function Complete-PcJob {
     if ($null -ne $percent -and -not $job.Handle.IsCompleted) { Set-PcTaskbarProgress 'Normal' ([double]$percent / 100) }
     if (-not $job.Handle.IsCompleted) { return }
     $script:PcJob = $null
+    $Ui.CancelJob.Visibility = 'Collapsed'
     $result = @()
     $failure = $null
     try {
@@ -211,7 +219,7 @@ function Set-PcBusy([bool]$IsBusy, [string]$Status) {
     Set-PcTaskbarProgress $(if ($IsBusy) { 'Indeterminate' } else { 'None' })
     # Anything that would start another job or switch pages waits until this one ends
     foreach ($control in $Ui.Nav, $Ui.LanguageBox, $Ui.Items, $Ui.RefreshButton, $Ui.ExportProfile, $Ui.PresetBox,
-        $Ui.DashAnalysisButton, $Ui.DashMemoryButton, $Ui.AnalysisProfiles, $Ui.QuickSearch) {
+        $Ui.DashAnalysisButton, $Ui.DashMemoryButton, $Ui.AnalysisProfiles, $Ui.QuickSearch, $Ui.DiskDrives, $Ui.DiskUp, $Ui.GameChip, $Ui.DashShortcuts) {
         if ($control) { $control.IsEnabled = -not $IsBusy }
     }
     # Analyze also needs a profile ticked
@@ -505,6 +513,10 @@ $script:PcPages = @{
     drivers     = @{ Primary = @('button.install', $true, $true); Secondary = @('button.search', $false, $false) }
     devices     = @{ Primary = @('button.keepOn', $true, $true); Secondary = @('button.allowOff', $true, $true) }
     security    = @{}
+    # Reading a drive needs no administrator: folders it can't open are counted and said so
+    disk        = @{ Primary = @('button.scanDisk', $false, $false) }
+    gamemode    = @{ Primary = @('button.gameModeOn', $true, $false) }
+    health      = @{}
     restore     = @{ Primary = @('button.createRestorePoint', $true, $false); Secondary = @('button.openSystemRestore', $false, $false) }
     history     = @{ Primary = @('button.undo', $true, $true) }
     about       = @{}
@@ -519,9 +531,23 @@ function Set-PcButton($Button, $Spec, [bool]$HasItems) {
 
 function Update-PcActionButtons {
     $page = $script:PcPages[$script:PcPage]
+    # While game mode is on, its page's button turns it off
+    if ($script:PcPage -eq 'gamemode' -and $script:PcGameModeState) { $page = @{ Primary = @('button.gameModeOff', $true, $false) } }
     $hasItems = @($Ui.Items.ItemsSource | Where-Object { $_.Selectable }).Count -gt 0
     Set-PcButton $Ui.PrimaryAction $page.Primary $hasItems
     Set-PcButton $Ui.SecondaryAction $page.Secondary $hasItems
+}
+
+function Find-PcVisualChild($Root, [type]$Type) {
+    # The first element of that type inside (an items panel made from a template, say)
+    if (-not $Root) { return $null }
+    for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Root); $i++) {
+        $child = [System.Windows.Media.VisualTreeHelper]::GetChild($Root, $i)
+        if ($child -is $Type) { return $child }
+        $found = Find-PcVisualChild $child $Type
+        if ($found) { return $found }
+    }
+    return $null
 }
 
 # Off in the tests that draw the window to a picture: the first frame of a fade is blank
@@ -565,8 +591,11 @@ function Show-PcPage([string]$Page) {
     $Ui.AboutPanel.Visibility = 'Collapsed'
     $Ui.DashboardPanel.Visibility = 'Collapsed'
     $Ui.AnalysisPanel.Visibility = 'Collapsed'
+    $Ui.DiskPanel.Visibility = 'Collapsed'
+    $Ui.HealthCharts.Visibility = 'Collapsed'
+    $Ui.GameHero.Visibility = 'Collapsed'
     $Ui.MemoryBar.Visibility = 'Collapsed'
-    $Ui.RefreshButton.Visibility = if (@('memory', 'dashboard', 'security') -contains $Page) { 'Visible' } else { 'Collapsed' }
+    $Ui.RefreshButton.Visibility = if (@('memory', 'dashboard', 'security', 'health') -contains $Page) { 'Visible' } else { 'Collapsed' }
     $Ui.StatusText.Text = Get-PcText 'status.ready'
     switch ($Page) {
         'dashboard' { Invoke-PcLoadDashboard }
@@ -581,6 +610,10 @@ function Show-PcPage([string]$Page) {
         'drivers' { Invoke-PcLoadDriverSummary }
         'devices' { Invoke-PcLoadDevices }
         'security' { Invoke-PcLoadSecurity }
+        'health'  { Invoke-PcLoadHealth }
+        # Reading a whole drive takes a while: only on a click
+        'disk'    { Show-PcDiskPage }
+        'gamemode' { Invoke-PcLoadGameMode }
         'restore' { Invoke-PcLoadRestorePoints }
         'about'   { Show-PcAbout }
         default   { Update-PcCurrentPage }
@@ -781,6 +814,8 @@ function Invoke-PcPrimaryAction {
         'drivers'     { Invoke-PcInstallDrivers }
         'devices'     { Invoke-PcSetDevicePower $false }
         'restore'     { Invoke-PcCreateRestorePoint }
+        'disk'        { Invoke-PcScanDisk }
+        'gamemode'    { if ($script:PcGameModeState) { Invoke-PcStopGameMode } else { Invoke-PcStartGameMode } }
         'history'     { Invoke-PcUndoTweaks }
     }
 }
@@ -943,6 +978,11 @@ function Show-PcDashboard($Data) {
     $Ui.DashNowTitle.Text = Get-PcText 'dashboard.now.title'
     $Ui.DashNowNote.Text = Get-PcText 'dashboard.now.note'
     $Ui.DashMemoryButton.Content = Get-PcText 'dashboard.memoryButton'
+    # Shortcuts to the pages people look for first, each with the navigation's own icon
+    $Ui.DashShortcuts.ItemsSource = @(foreach ($page in 'disk', 'health', 'gamemode', 'updates') {
+            $nav = @($Ui.Nav.Items | Where-Object { [string]$_.Tag -eq $page }) | Select-Object -First 1
+            New-PcItem @{ Id = $page; Title = Get-PcText "nav.$page"; Detail = Get-PcText "dashboard.short.$page"; Icon = [string]$nav.Content.Children[0].Text }
+        })
     Update-PcLiveMeters
     $Ui.DashSystemTitle.Text = Get-PcText 'dashboard.systemTitle'
     $Ui.DashSystem.ItemsSource = @(foreach ($row in @(ConvertTo-PcSummaryRows $Data.Summary)) { New-PcItem @{ Title = $row.Label; Detail = $row.Value } })
@@ -1771,6 +1811,281 @@ function Invoke-PcLoadSecurity {
     }
 }
 
+# --- Disk space (src\Modules\DiskSpace.ps1) ------------------------------------------------------
+
+$script:PcDiskDrive = $null    # root of the drive picked on the page
+$script:PcDiskScan = $null     # the last reading
+$script:PcDiskTrail = @()      # the folders from the drive's root down to the one on screen
+
+# Icons (Segoe Fluent Icons / MDL2): folder, files, the rest, and each kind of file
+$script:PcDiskIcons = @{
+    folder = [string][char]0xE8B7; files = [string][char]0xE8A5; others = [string][char]0xE712; file = [string][char]0xE8A5
+    video = [string][char]0xE714; image = [string][char]0xEB9F; audio = [string][char]0xE8D6; document = [string][char]0xE8A5
+    archive = [string][char]0xF012; program = [string][char]0xE7AC; diskimage = [string][char]0xE958; other = [string][char]0xE7C3
+}
+
+function Update-PcDiskDrives {
+    $drives = @(try { Get-PcDrives } catch { Write-PcLog "Drives not read: $($_.Exception.Message)" 'Warn' })
+    if (-not $script:PcDiskDrive -or -not @($drives | Where-Object { $_.Root -eq $script:PcDiskDrive })) {
+        $script:PcDiskDrive = @($drives | ForEach-Object Root) | Select-Object -First 1
+    }
+    $Ui.DiskDrives.ItemsSource = @(foreach ($d in $drives) {
+            New-PcItem @{
+                Id = $d.Root; Data = $d; Title = $d.Letter; Level = $d.Percent
+                Detail = (@($d.Label, $d.FileSystem) | Where-Object { $_ }) -join ' · '
+                Badge = Get-PcText 'dashboard.now.free' -FormatArgs (Format-PcBytes $d.FreeBytes), (Format-PcBytes $d.TotalBytes)
+                Meta = $(if ($d.IsSystem) { 'Windows' } else { '' })
+                IsSelected = $d.Root -eq $script:PcDiskDrive
+            }
+        })
+}
+
+function Show-PcDiskPage {
+    $Ui.DiskPanel.Visibility = 'Visible'
+    Update-PcDiskDrives
+    if ($script:PcDiskScan) { Show-PcDiskResult } else { $Ui.DiskResult.Visibility = 'Collapsed'; Set-PcItems @() 'disk.start' }
+}
+
+function Invoke-PcScanDisk {
+    $root = $script:PcDiskDrive
+    if (-not $root) { return }
+    $Ui.DiskResult.Visibility = 'Collapsed'
+    Set-PcItems @() 'disk.reading'
+    $work = { param($Sync, $Path) Invoke-PcDiskScan -Path $Path -Sync $Sync }
+    Start-PcJob -Cancellable -Work $work -Arguments @{ Path = $root } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        $script:PcDiskScan = $r[-1]
+        $script:PcDiskTrail = @($script:PcDiskScan.Root)
+        if ($script:PcPage -eq 'disk') { Show-PcDiskResult }
+    }
+}
+
+function New-PcDiskRow([string]$Icon, [string]$Title, [string]$Detail, [int64]$Bytes, [double]$Level, [string]$LinkText, [bool]$Drill, $Data) {
+    New-PcItem @{ Icon = $Icon; Title = $Title; Detail = $Detail; Badge = Format-PcBytes $Bytes; Level = $Level; LinkText = $LinkText; Selectable = $Drill; Data = $Data }
+}
+
+function Show-PcDiskResult {
+    $scan = $script:PcDiskScan
+    Set-PcItems @() 'disk.start'
+    $Ui.EmptyText.Visibility = 'Collapsed'
+    $Ui.DiskResult.Visibility = 'Visible'
+    $Ui.DiskTypesTitle.Text = Get-PcText 'disk.typesTitle'
+    $Ui.DiskTypes.ItemsSource = @(foreach ($c in @(ConvertTo-PcCategoryRows -Result $scan)) {
+            New-PcDiskRow $script:PcDiskIcons[$c.Id] $c.Label (Get-PcText 'disk.filesShare' -FormatArgs $c.Files, ([Math]::Round($c.Percent))) $c.Bytes $c.Percent '' $false $c
+        })
+    $Ui.DiskFilesTitle.Text = Get-PcText 'disk.filesTitle'
+    $Ui.DiskFiles.ItemsSource = @(foreach ($f in @($scan.TopFiles) | Select-Object -First 15) {
+            New-PcDiskRow $script:PcDiskIcons.file $f.Name ([IO.Path]::GetDirectoryName($f.Path)) $f.Bytes -1 (Get-PcText 'disk.show') $false $f
+        })
+    $Ui.DiskSummaryTitle.Text = Get-PcText 'disk.summaryTitle'
+    $fact = { param($Key, $Value) New-PcItem @{ Title = Get-PcText "disk.row.$Key"; Detail = [string]$Value } }
+    $Ui.DiskSummary.ItemsSource = @(
+        & $fact 'path' $scan.Root.Path
+        & $fact 'size' (Format-PcBytes $scan.Root.Bytes)
+        & $fact 'files' ('{0:N0}' -f $scan.Files)
+        & $fact 'folders' ('{0:N0}' -f $scan.Folders)
+        & $fact 'time' (Get-PcText 'disk.seconds' -FormatArgs ([Math]::Round($scan.Seconds, 1)))
+        # Files that live in OneDrive and only show here: they take no space on this drive
+        if ($scan.CloudBytes -gt 0) { & $fact 'cloud' (Format-PcBytes $scan.CloudBytes) }
+        if ($scan.Denied -gt 0) { & $fact 'denied' ('{0:N0}' -f $scan.Denied) }
+    )
+    $notes = @()
+    if ($scan.Cancelled) { $notes += Get-PcText 'disk.cancelled' }
+    if ($scan.Denied -gt 0 -and -not $script:PcIsAdmin) { $notes += Get-PcText 'disk.deniedNote' }
+    $notes += Get-PcText 'disk.note'
+    $Ui.DiskSummaryNote.Text = $notes -join "`n"
+    $Ui.DiskOpenHere.Content = Get-PcText 'disk.openHere'
+    Show-PcDiskFolder
+}
+
+function Show-PcDiskFolder {
+    $node = $script:PcDiskTrail[-1]
+    $Ui.DiskWhere.Text = $node.Path
+    $Ui.DiskWhereNote.Text = Get-PcText 'disk.whereNote' -FormatArgs (Format-PcBytes $node.Bytes), ('{0:N0}' -f $node.Files), ('{0:N0}' -f $node.Folders)
+    $Ui.DiskUp.IsEnabled = $script:PcDiskTrail.Count -gt 1
+    $Ui.DiskUp.Visibility = if ($script:PcDiskTrail.Count -gt 1) { 'Visible' } else { 'Collapsed' }
+    $Ui.DiskFolders.ItemsSource = @(foreach ($row in @(ConvertTo-PcFolderRows -Node $node)) {
+            $detail = Get-PcText 'disk.rowNote' -FormatArgs ([Math]::Round($row.Percent)), ('{0:N0}' -f $row.Files)
+            if ($row.Denied) { $detail = Get-PcText 'disk.denied' }
+            $drill = $row.Kind -eq 'folder' -and -not $row.Denied -and $row.Folders + $row.Files -gt 0
+            $link = if ($row.Kind -eq 'others') { '' } else { Get-PcText 'disk.open' }
+            New-PcDiskRow $script:PcDiskIcons[$row.Kind] $row.Name $detail $row.Bytes $row.Percent $link $drill $row
+        })
+    Start-PcFadeIn $Ui.DiskFolders -Milliseconds 180
+}
+
+function Open-PcDiskPath([string]$Path, [switch]$Select) {
+    try { Open-PcInExplorer -Path $Path -Select:$Select } catch { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message) 'Error' }
+}
+
+function Invoke-PcDiskRowClick($Source) {
+    # A row of the folder list: the row itself opens the folder in the page, "Open" in Explorer
+    $item = $Source.DataContext
+    if (-not $item -or -not $item.Data) { return }
+    $row = $item.Data
+    if ($Source.Tag -eq 'open') {
+        $path = if ($row.Kind -eq 'files') { $script:PcDiskTrail[-1].Path } else { $row.Path }
+        Open-PcDiskPath $path
+        return
+    }
+    if (-not $item.Selectable) { return }
+    $child = @($script:PcDiskTrail[-1].Children | Where-Object { $_.Path -eq $row.Path }) | Select-Object -First 1
+    if ($child) { $script:PcDiskTrail += $child; Show-PcDiskFolder }
+}
+
+# --- Health (src\Modules\Health.ps1) -------------------------------------------------------------
+
+function Invoke-PcLoadHealth {
+    # Reads only: what Windows already keeps (battery, drives, stability, boot times)
+    Start-PcJob -Work { param($Sync) Get-PcHealthFacts } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'health') { return }
+        $facts = $r[-1]
+        $now = Get-Date
+        $charts = @(ConvertTo-PcHealthCharts -Facts $facts -Now $now)
+        $Ui.HealthCharts.ItemsSource = @(foreach ($c in $charts) {
+                $points = @($c.Points)
+                $max = if ($c.Max -gt 0) { [double]$c.Max } else { 1 }
+                $bars = @(foreach ($p in $points) {
+                        # 104 of the chart's 110 pixels; a tiny value still shows as a sliver
+                        New-PcItem @{ Level = [Math]::Max(3, [Math]::Min(104, 104 * [double]$p.Value / $max)); Detail = [string]$p.Tip; BadgeKind = [string]$p.Kind }
+                    })
+                New-PcItem @{ Title = $c.Title; Detail = $c.Note; Meta = $c.Unit; Data = $bars
+                    Badge = $(if ($points) { [string]$points[0].Label } else { '' }); Tag = $(if ($points.Count -gt 1) { [string]$points[-1].Label } else { '' }) }
+            })
+        $Ui.HealthCharts.Visibility = if ($charts.Count -gt 0) { 'Visible' } else { 'Collapsed' }
+        if ($charts.Count -gt 0) { Start-PcFadeIn $Ui.HealthCharts }
+        # Two drives of the same model have the same title: the position keeps the ids apart
+        $cards = @(ConvertTo-PcHealthCards -Facts $facts -Now $now)
+        Set-PcItems @(for ($i = 0; $i -lt $cards.Count; $i++) {
+                $c = $cards[$i]
+                New-PcItem @{ Id = '{0}|{1}' -f $i, $c.Title; Title = $c.Title; Detail = $c.Detail; Badge = $c.Badge; BadgeKind = $c.BadgeKind; Tag = $c.Section; Selectable = $false }
+            })
+    }
+}
+
+# --- Game mode (src\Modules\GameMode.ps1) ---------------------------------------------------------
+
+$script:PcGameModeState = $null    # what the last read found (on, in this window or another)
+$script:PcGameModeOwned = $false   # this window turned it on and puts it back when it closes
+$script:PcGameModeNames = @{}      # power plan names, for the messages
+
+function Update-PcGameChip {
+    $Ui.GameChip.Visibility = if ($script:PcGameModeState) { 'Visible' } else { 'Collapsed' }
+}
+
+function Invoke-PcLoadGameMode {
+    $work = { param($Sync) [pscustomobject]@{ State = Get-PcGameModeState; Options = Get-PcGameModeOptions; Names = Get-PcPowerSchemeNames } }
+    Start-PcJob -Work $work -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        $d = $r[-1]
+        $script:PcGameModeNames = $d.Names
+        $state = $d.State
+        $script:PcGameModeState = if ($state -and -not $state.Invalid) { $state } else { $null }
+        Update-PcGameChip
+        if ($script:PcPage -ne 'gamemode') { return }
+        $on = [bool]$script:PcGameModeState
+        $o = $d.Options
+        $planName = { param($g) if ($g) { Format-PcPowerPlan $g $script:PcGameModeNames } else { '' } }
+        # Its state in big, and what is on now line by line
+        $Ui.GameHero.Visibility = 'Visible'
+        $Ui.GameHeroTitle.Text = Get-PcText $(if ($on) { 'gamemode.hero.on' } else { 'gamemode.hero.off' })
+        $Ui.GameHeroDot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $(if ($on) { 'Good' } else { 'Faint' }))
+        $Ui.GameHeroGlow.Opacity = if ($on) { 1 } else { 0.4 }
+        if ($on) {
+            $lines = @(Get-PcText 'gamemode.state.on' -FormatArgs $state.Started.ToString('t'))
+            if ($state.Plan) { $lines += Get-PcText 'gamemode.state.plan' -FormatArgs (& $planName $state.Plan), (& $planName $state.PreviousPlan) }
+            if (@($state.Services).Count -gt 0) { $lines += Get-PcText 'gamemode.state.indexing' }
+            if (-not $script:PcGameModeOwned -and (Test-PcGameModeOwnerAlive $state) -and $state.OwnerPid -ne $PID) { $lines += Get-PcText 'gamemode.state.otherWindow' }
+            $Ui.GameHeroText.Text = $lines -join "`n"
+        } else {
+            $Ui.GameHeroText.Text = Get-PcText 'gamemode.hero.offText'
+        }
+        Start-PcFadeIn $Ui.GameHero
+        $section = Get-PcText 'gamemode.section.system'
+        $planOk = $o.Plan -and $o.CurrentPlan -ne $o.Plan
+        $planDetail = if ($planOk) { Get-PcText 'gamemode.opt.plan.detail' -FormatArgs (& $planName $o.CurrentPlan) }
+            elseif ($o.Plan) { Get-PcText 'gamemode.opt.plan.already' -FormatArgs (& $planName $o.Plan) }
+            else { Get-PcText 'gamemode.opt.plan.none' }
+        $items = @(
+            # The plan comes ticked: it is the heart of game mode and always put back
+            New-PcItem @{ Id = 'plan'; Title = Get-PcText 'gamemode.opt.plan.title'; Detail = $planDetail; Tag = $section
+                Selectable = $planOk; IsSelected = $planOk -and -not $on; IsEnabled = -not $on; Data = $o.Plan }
+            New-PcItem @{ Id = 'indexing'; Title = Get-PcText 'gamemode.opt.indexing.title'; Tag = $section
+                Detail = $(if ($o.Indexing -eq $true) { Get-PcText 'gamemode.opt.indexing.detail' } else { Get-PcText 'gamemode.opt.indexing.off' })
+                Selectable = $o.Indexing -eq $true; IsEnabled = -not $on }
+        )
+        if (-not $on) {
+            # Apps come unticked: closing one is the user's call
+            $items += @(foreach ($g in @($o.Apps)) {
+                    New-PcItem @{ Id = 'app'; Title = $g.DisplayName; Detail = Get-PcText 'gamemode.opt.app.detail'; Badge = Format-PcBytes $g.Bytes
+                        Tag = Get-PcText 'gamemode.section.apps'; Data = @($g.WindowKeys) }
+                })
+        }
+        Set-PcItems $items
+    }
+}
+
+function Invoke-PcStartGameMode {
+    $items = @($Ui.Items.ItemsSource)
+    $plan = @($items | Where-Object { $_.Id -eq 'plan' -and $_.IsSelected -and $_.Selectable }) | Select-Object -First 1
+    $index = [bool]@($items | Where-Object { $_.Id -eq 'indexing' -and $_.IsSelected -and $_.Selectable }).Count
+    $apps = @($items | Where-Object { $_.Id -eq 'app' -and $_.IsSelected })
+    if (-not $plan -and -not $index -and $apps.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
+    $todo = @()
+    if ($plan) { $todo += Get-PcText 'gamemode.do.plan' -FormatArgs (Format-PcPowerPlan $plan.Data $script:PcGameModeNames) }
+    if ($index) { $todo += Get-PcText 'gamemode.do.indexing' }
+    if ($apps.Count -gt 0) { $todo += Get-PcText 'gamemode.do.apps' -FormatArgs $apps.Count }
+    if (-not (Confirm-PcAction (Get-PcText 'gamemode.confirm' -FormatArgs ($todo -join "`n")))) { return }
+    $keys = @(foreach ($a in $apps) { @($a.Data) | ForEach-Object { [string]$_ } })
+    $work = { param($Sync, $Power, $Pause, $Keys) Start-PcGameMode -Power $Power -PauseIndexing $Pause -CloseKeys $Keys -Sync $Sync }
+    Start-PcJob -Work $work -Arguments @{ Power = [bool]$plan; Pause = $index; Keys = $keys } -Status (Get-PcText 'status.gameModeOn') -OnDone {
+        param($r)
+        $res = $r[-1]
+        $script:PcGameModeOwned = [bool]$res.Changed
+        $lines = @(Get-PcText $(if ($res.Changed) { 'gamemode.started' } else { 'gamemode.nothing' }))
+        if (@($res.Failed) -contains 'plan') { $lines += Get-PcText 'gamemode.failed.plan' }
+        if (@($res.Failed | Where-Object { $_ -ne 'plan' }).Count -gt 0) { $lines += Get-PcText 'gamemode.failed.service' }
+        if ($res.Closed -gt 0) { $lines += Get-PcText 'gamemode.closed' -FormatArgs $res.Closed }
+        Show-PcMessage ($lines -join "`n`n")
+        Invoke-PcLoadGameMode
+    }
+}
+
+function Invoke-PcStopGameMode {
+    Start-PcJob -Work { param($Sync) Stop-PcGameMode } -Status (Get-PcText 'status.gameModeOff') -OnDone {
+        param($r)
+        $script:PcGameModeOwned = $false
+        $script:PcGameModeState = $null
+        Update-PcGameChip
+        Show-PcMessage (Get-PcGameModeReportText $r[-1] $script:PcGameModeNames)
+        if ($script:PcPage -eq 'gamemode') { Invoke-PcLoadGameMode }
+    }
+}
+
+function Invoke-PcGameModeRecovery {
+    # At start: game mode left on by a PitCrew that is gone (a crash, a restart) is put back now
+    $state = try { Get-PcGameModeState } catch { Write-PcLog "Game mode state not read: $($_.Exception.Message)" 'Warn'; $null }
+    if (-not $state) { return }
+    if (-not $state.Invalid -and (Test-PcGameModeOwnerAlive $state)) { $script:PcGameModeState = $state; Update-PcGameChip; return }
+    if (-not $script:PcIsAdmin) { Show-PcMessage (Get-PcText 'gamemode.recoverNeedsAdmin') 'Warning'; return }
+    Start-PcJob -Work { param($Sync) [pscustomobject]@{ Report = Stop-PcGameMode; Names = Get-PcPowerSchemeNames } } -Status (Get-PcText 'status.gameModeOff') -OnDone {
+        param($r)
+        $d = $r[-1]
+        Show-PcMessage (Get-PcText 'gamemode.recovered' -FormatArgs (Get-PcGameModeReportText $d.Report $d.Names))
+    }
+}
+
+function Stop-PcGameModeOnClose {
+    # Closing the window ends the session: plan and indexing go back before PitCrew exits
+    if (-not $script:PcGameModeOwned) { return }
+    $script:PcGameModeOwned = $false
+    try {
+        $report = Stop-PcGameMode
+        Show-PcMessage (Get-PcGameModeReportText $report (Get-PcPowerSchemeNames))
+    } catch { Write-PcLog "Game mode not put back on close: $($_.Exception.Message)" 'Error' }
+}
+
 # --- Program updates (src\Modules\Updates.ps1) ----------------------------------------------------
 
 function Show-PcUpdatesPage {
@@ -1948,6 +2263,9 @@ function Set-PcStaticTexts {
     $Ui.QuickSearchText.Text = Get-PcText 'search.hint'
     $Ui.PaletteHint.Text = Get-PcText 'search.hint'
     $Ui.PaletteFooter.Text = Get-PcText 'search.footer'
+    $Ui.CancelJob.Content = Get-PcText 'button.cancel'
+    $Ui.GameChipText.Text = Get-PcText 'gamemode.chip'
+    $Ui.DiskUp.ToolTip = Get-PcText 'disk.up'
     $Ui.ModeText.Text = if ($script:PcIsAdmin) { Get-PcText 'mode.admin' } else { Get-PcText 'mode.readOnly' }
     $Ui.ModeDot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $(if ($script:PcIsAdmin) { 'Good' } else { 'Warn' }))
     $banner = @()
@@ -1976,8 +2294,8 @@ function Update-PcThemeBox {
 }
 
 # Every page in the navigation (Nav<Name> and its text Nav<Name>Text in Window.xaml)
-$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Memory', 'Maintenance', 'Apps',
-    'Updates', 'Drivers', 'Devices', 'Security', 'Restore', 'History', 'About')
+$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode',
+    'Maintenance', 'Apps', 'Updates', 'Drivers', 'Devices', 'Security', 'Health', 'Restore', 'History', 'About')
 
 function New-PcWindow {
     $xaml = [IO.File]::ReadAllText((Join-Path $Pc.Root 'src\UI\Window.xaml'))
@@ -1987,7 +2305,9 @@ function New-PcWindow {
     foreach ($name in 'NavGroupStart', 'NavGroupOptimize', 'NavGroupSystem', 'NavGroupPitCrew', 'ModeDot', 'QuickSearch', 'QuickSearchText', 'PageHost', 'PageInfoBox', 'EmptyBox',
         'DashHeroStats', 'DashNowTitle', 'DashNowNote', 'DashCpuLabel', 'DashCpuValue', 'DashCpuBar', 'DashDiskLabel', 'DashDiskValue', 'DashDiskBar',
         'DashBatteryRow', 'DashBatteryLabel', 'DashBatteryValue', 'DashBatteryBar',
-        'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter') {
+        'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
+        'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
+        'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText') {
         $Ui[$name] = $window.FindName($name)
     }
     foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav',
@@ -2090,8 +2410,50 @@ function New-PcWindow {
             'memory'    { Invoke-PcLoadMemory }
             'dashboard' { Invoke-PcLoadDashboard }
             'security'  { Invoke-PcLoadSecurity }
+            'health'    { Invoke-PcLoadHealth }
         }
     })
+    # A job that can stop halfway: it finishes with what it has
+    $Ui.CancelJob.Add_Click({
+        if (-not $script:PcJob) { return }
+        $script:PcJob.Sync.Cancel = $true
+        $Ui.CancelJob.IsEnabled = $false
+        $Ui.StatusText.Text = Get-PcText 'status.cancelling'
+    })
+    $Ui.GameChip.Add_Click({ $Ui.Nav.SelectedItem = $Ui.NavGamemode })
+    # Four shortcuts in a row when there is room, two otherwise
+    $Ui.DashShortcuts.Add_SizeChanged({
+        param($s, $e)
+        $grid = Find-PcVisualChild $Ui.DashShortcuts ([System.Windows.Controls.Primitives.UniformGrid])
+        if ($grid) { $grid.Columns = if ($e.NewSize.Width -ge 820) { 4 } else { 2 } }
+    })
+    $Ui.DashShortcuts.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            $page = [string]$e.OriginalSource.DataContext.Id
+            $nav = @($Ui.Nav.Items | Where-Object { [string]$_.Tag -eq $page }) | Select-Object -First 1
+            if ($nav) { $Ui.Nav.SelectedItem = $nav }
+        })
+    $Ui.DiskDrives.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            $item = $e.OriginalSource.DataContext
+            if (-not $item -or -not $item.Data) { return }
+            $script:PcDiskDrive = $item.Data.Root
+            foreach ($d in @($Ui.DiskDrives.ItemsSource)) { $d.IsSelected = $d.Id -eq $script:PcDiskDrive }
+        })
+    $Ui.DiskFolders.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            Invoke-PcDiskRowClick $e.OriginalSource
+        })
+    $Ui.DiskFiles.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            if ($e.OriginalSource.Tag -eq 'open' -and $e.OriginalSource.DataContext) { Open-PcDiskPath $e.OriginalSource.DataContext.Data.Path -Select }
+        })
+    $Ui.DiskUp.Add_Click({
+        if ($script:PcDiskTrail.Count -le 1) { return }
+        $script:PcDiskTrail = @($script:PcDiskTrail[0..($script:PcDiskTrail.Count - 2)])
+        Show-PcDiskFolder
+    })
+    $Ui.DiskOpenHere.Add_Click({ if ($script:PcDiskTrail) { Open-PcDiskPath $script:PcDiskTrail[-1].Path } })
     $Ui.DashAnalysisButton.Add_Click({ $Ui.Nav.SelectedItem = $Ui.NavAnalysis })
     $Ui.DashMemoryButton.Add_Click({ $Ui.Nav.SelectedItem = $Ui.NavMemory })
     $Ui.AnalysisRun.Add_Click({ Invoke-PcRunAnalysis })
@@ -2141,13 +2503,19 @@ function New-PcWindow {
             $script:PcUpdateStartPending = $false
             try { Initialize-PcUpdateCheck } catch { Write-PcLog "New-version check not started: $($_.Exception.Message)" 'Warn' }
         }
+        # Game mode left on by a PitCrew that closed without turning it off (set by Show-PcWindow only)
+        if ($script:PcGameModeCheckPending -and -not $script:PcJob -and $Ui.Window.IsVisible) {
+            $script:PcGameModeCheckPending = $false
+            Invoke-PcGameModeRecovery
+        }
     })
     $timer.Start()
     $Ui.Timer = $timer
     $window.Add_Closing({
         param($s, $e)
         # Closing mid-job would cut a restore point or an install in half
-        if ($script:PcJob) { $e.Cancel = $true; Show-PcMessage (Get-PcText 'msg.waitForJob') }
+        if ($script:PcJob) { $e.Cancel = $true; Show-PcMessage (Get-PcText 'msg.waitForJob'); return }
+        Stop-PcGameModeOnClose
     })
 
     Set-PcStaticTexts
@@ -2169,6 +2537,7 @@ function Show-PcWindow {
     # The timer runs Initialize-PcUpdateCheck once the window is up (tests build the window
     # without this, so they never ask or go online)
     $script:PcUpdateStartPending = $true
+    $script:PcGameModeCheckPending = $true
     [void]$window.ShowDialog()
     $Ui.Timer.Stop()
 }

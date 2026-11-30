@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **New look:** glass-style panels on a deep blue ground in the dark theme (and a cleaner light
+  theme), a floating sidebar with an icon on every page and the pages grouped (Start, Optimize,
+  System, PitCrew), rounded cards with a colored stripe when something needs a look, and pages that
+  slide in (off when Windows animations are off). The dashboard puts the PC's name on top with
+  three numbers beside it, a "Right now" card with processor, memory, drive and battery measured
+  every two seconds, the automatic analysis and shortcuts to the new pages.
+- **Quick search (Ctrl+K):** finds a page or a setting by name, accents and case aside, and opens
+  it (a setting opens its page with the list narrowed to it). It only opens pages: nothing is
+  applied from it.
+- **Taskbar progress:** PitCrew's taskbar button shows that a job is running, its percentage when
+  the job knows it, and turns red when it fails.
+- **Game mode:** for a gaming session, switches to the High performance power plan, can pause
+  search indexing and close the apps you tick. One click, or closing PitCrew, puts the plan and the
+  indexing back; only what is still as game mode left it is put back, so a change you made in the
+  meantime stays. What it changed is written before anything changes, so a crash or a restart is
+  put back the next time PitCrew opens. It never uses the undo journal, and closed apps are not
+  opened again.
+- **Disk space:** a new page that reads a drive and shows what fills it, folder by folder (click a
+  folder to go in, Up to go back), by kind of file, and its largest files, each with "Open" in
+  Explorer. Read only: it deletes nothing. It never follows junctions, symlinks or mount points,
+  counts OneDrive files kept only in the cloud apart (they take no space), says how many folders it
+  couldn't open, and can be cancelled. A full drive takes a minute or two.
+- **Health:** a new page with how the PC has been doing over the last weeks, from what Windows
+  already records: battery wear (capacity today against new, cycles, and its history when run as
+  administrator), each drive's health, SSD wear, temperature and errors (counters as
+  administrator), Windows' own stability index for 30 days as a chart with the days of a Windows
+  failure marked, the problems of those 30 days (apps that stopped, Windows failures, updates that
+  failed) and startup times (as administrator). No score; nothing is recorded by PitCrew.
 - **Update programs:** a new page that asks winget, Microsoft's package manager, which installed
   programs have a newer version, and updates the ones you tick in one go, winget itself last.
   PitCrew downloads nothing: winget fetches each installer from the publisher and checks the file.
