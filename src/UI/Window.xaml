@@ -469,6 +469,7 @@
         <ListBox x:Name="Nav" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}">
           <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupStart" Style="{StaticResource NavGroup}"/></ListBoxItem>
           <ListBoxItem x:Name="NavDashboard" Tag="dashboard"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE80F;"/><TextBlock x:Name="NavDashboardText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavMonitor" Tag="monitor"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE9D9;"/><TextBlock x:Name="NavMonitorText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavAnalysis" Tag="analysis"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE945;"/><TextBlock x:Name="NavAnalysisText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupOptimize" Style="{StaticResource NavGroup}"/></ListBoxItem>
           <ListBoxItem x:Name="NavPerformance" Tag="performance"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEC4A;"/><TextBlock x:Name="NavPerformanceText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
@@ -802,6 +803,137 @@
                 </DockPanel>
               </Grid>
             </Border>
+            <!-- Live monitor (src\Modules\Monitor.ps1): read every 2 s while on screen; rows are PitCrew.ListItem
+                 (Title, Detail, Badge, Meta, Level = 0-100) -->
+            <StackPanel x:Name="MonitorPanel" Visibility="Collapsed">
+              <Grid x:Name="MonitorTop" Margin="0,0,-14,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border x:Name="MonCpuCard" Style="{StaticResource AboutCard}" Margin="0,0,14,14">
+                  <StackPanel>
+                    <DockPanel>
+                      <TextBlock x:Name="MonCpuValue" DockPanel.Dock="Right" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
+                      <TextBlock x:Name="MonCpuTitle" Style="{StaticResource AboutHeading}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="MonCpuBar" Style="{StaticResource Meter}" Height="8" Maximum="100"/>
+                    <TextBlock x:Name="MonCoresTitle" Style="{StaticResource AboutNote}"/>
+                    <ItemsControl x:Name="MonCores" Focusable="False" Margin="0,6,0,0">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="0,0,6,6" ToolTip="{Binding Detail}">
+                            <ProgressBar Style="{StaticResource PlainMeter}" Height="5" Maximum="100" Value="{Binding Level}"/>
+                            <TextBlock Text="{Binding Badge}" FontSize="10.5" Foreground="{DynamicResource Faint}" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="MonSystem" Style="{StaticResource AboutNote}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+                <Border x:Name="MonMemCard" Style="{StaticResource AboutCard}" Margin="0,0,14,14">
+                  <StackPanel>
+                    <DockPanel>
+                      <TextBlock x:Name="MonMemValue" DockPanel.Dock="Right" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
+                      <TextBlock x:Name="MonMemTitle" Style="{StaticResource AboutHeading}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="MonMemBar" Style="{StaticResource Meter}" Height="8" Maximum="100"/>
+                    <TextBlock x:Name="MonMemText" Style="{StaticResource AboutBody}" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="MonMemCommit" Style="{StaticResource AboutNote}"/>
+                  </StackPanel>
+                </Border>
+                <Border x:Name="MonGpuCard" Style="{StaticResource AboutCard}" Margin="0,0,14,14">
+                  <StackPanel>
+                    <DockPanel>
+                      <TextBlock x:Name="MonGpuValue" DockPanel.Dock="Right" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
+                      <TextBlock x:Name="MonGpuTitle" Style="{StaticResource AboutHeading}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="MonGpuBar" Style="{StaticResource Meter}" Height="8" Maximum="100"/>
+                    <TextBlock x:Name="MonGpuName" Style="{StaticResource AboutNote}"/>
+                    <ItemsControl x:Name="MonEngines" Focusable="False" Margin="0,6,0,0">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="0,0,0,6">
+                            <DockPanel>
+                              <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" FontSize="12" Foreground="{DynamicResource Body}"/>
+                              <TextBlock Text="{Binding Title}" FontSize="12" Foreground="{DynamicResource Body}"/>
+                            </DockPanel>
+                            <ProgressBar Style="{StaticResource PlainMeter}" Height="5" Maximum="100" Value="{Binding Level}" Margin="0,3,0,0"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="MonGpuMem" Style="{StaticResource AboutNote}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <Grid x:Name="MonitorMid" Margin="0,0,-14,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border x:Name="MonNetCard" Style="{StaticResource AboutCard}" Margin="0,0,14,14">
+                  <StackPanel>
+                    <TextBlock x:Name="MonNetTitle" Style="{StaticResource AboutHeading}"/>
+                    <ItemsControl x:Name="MonNet" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="0,0,0,10">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Meta}"/>
+                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Body}" FontSize="12.5" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="MonNetEmpty" Style="{StaticResource AboutNote}" Margin="0"/>
+                  </StackPanel>
+                </Border>
+                <Border x:Name="MonDiskCard" Style="{StaticResource AboutCard}" Margin="0,0,14,14">
+                  <StackPanel>
+                    <TextBlock x:Name="MonDiskTitle" Style="{StaticResource AboutHeading}"/>
+                    <ItemsControl x:Name="MonDisks" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="0,0,0,10">
+                            <DockPanel>
+                              <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" FontSize="12" Foreground="{DynamicResource Body}"/>
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                            </DockPanel>
+                            <ProgressBar Style="{StaticResource PlainMeter}" Height="5" Maximum="100" Value="{Binding Level}" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Body}" FontSize="12.5" Margin="0,4,0,0"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <Border Style="{StaticResource AboutCard}">
+                <StackPanel>
+                  <TextBlock x:Name="MonProcTitle" Style="{StaticResource AboutHeading}" Margin="0,0,0,2"/>
+                  <TextBlock x:Name="MonProcNote" Style="{StaticResource AboutNote}" Margin="0,0,0,10"/>
+                  <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="90"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="MonProcHeadName" Foreground="{DynamicResource Muted}" FontSize="12"/>
+                    <TextBlock x:Name="MonProcHeadPid" Grid.Column="1" Foreground="{DynamicResource Muted}" FontSize="12" TextAlignment="Right"/>
+                    <TextBlock x:Name="MonProcHeadCpu" Grid.Column="2" Foreground="{DynamicResource Muted}" FontSize="12" TextAlignment="Right"/>
+                    <TextBlock x:Name="MonProcHeadMem" Grid.Column="3" Foreground="{DynamicResource Muted}" FontSize="12" TextAlignment="Right"/>
+                  </Grid>
+                  <ItemsControl x:Name="MonProcs" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid Margin="0,3">
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="90"/><ColumnDefinition Width="110"/></Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Grid.Column="1" Text="{Binding Meta}" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
+                          <TextBlock Grid.Column="2" Text="{Binding Badge}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextAlignment="Right"/>
+                          <TextBlock Grid.Column="3" Text="{Binding Detail}" Foreground="{DynamicResource Body}" TextAlignment="Right"/>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <TextBlock x:Name="MonNote" Style="{StaticResource AboutNote}" Margin="4,0,0,12"/>
+            </StackPanel>
             <!-- Install apps (src\Modules\Kits.ps1): a kit ticks its apps in the list below; nothing installs from here -->
             <StackPanel x:Name="KitsPanel" Visibility="Collapsed" Margin="0,0,0,4">
               <TextBlock x:Name="KitsTitle" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="2,0,0,8"/>

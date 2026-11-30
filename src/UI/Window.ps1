@@ -718,12 +718,16 @@ function Show-PcPage([string]$Page) {
     $Ui.DiskPanel.Visibility = 'Collapsed'
     $Ui.HealthCharts.Visibility = 'Collapsed'
     $Ui.KitsPanel.Visibility = 'Collapsed'
+    $Ui.MonitorPanel.Visibility = 'Collapsed'
+    # The monitor reads only while its page is on screen
+    if ($Page -ne 'monitor') { Stop-PcMonitorHere }
     $Ui.GameHero.Visibility = 'Collapsed'
     $Ui.MemoryBar.Visibility = 'Collapsed'
     $Ui.RefreshButton.Visibility = if (@('memory', 'dashboard', 'security', 'health') -contains $Page) { 'Visible' } else { 'Collapsed' }
     $Ui.StatusText.Text = Get-PcText 'status.ready'
     switch ($Page) {
         'dashboard' { Invoke-PcLoadDashboard }
+        'monitor' { Show-PcMonitorPage }
         # Never analyzes on its own: that takes a while and waits for a profile and a click
         'analysis' { Show-PcAnalysisPage }
         # Searching goes online (winget's catalog): only on a click
@@ -2464,6 +2468,146 @@ function Invoke-PcQuarantineAction([string]$What) {
     }
 }
 
+# --- Live monitor (src\Modules\Monitor.ps1) --------------------------------------------------------
+
+$script:PcMonitorLast = $null    # the previous sample: rates are the difference between two
+$script:PcMonitorOn = $false
+
+function Start-PcMonitorHere {
+    if ($script:PcMonitorOn) { return }
+    try { Start-PcMonitor } catch { Write-PcLog "Monitor not started: $($_.Exception.Message)" 'Warn' }
+    $script:PcMonitorOn = $true
+    $script:PcMonitorLast = $null
+}
+
+function Stop-PcMonitorHere {
+    # Leaving the page, minimizing or closing: nothing keeps reading in the background
+    if (-not $script:PcMonitorOn) { return }
+    try { Stop-PcMonitor } catch { Write-PcLog "Monitor not stopped: $($_.Exception.Message)" 'Warn' }
+    $script:PcMonitorOn = $false
+    $script:PcMonitorLast = $null
+}
+
+function Set-PcMonitorColumns($Grid, [object[]]$Cards, [bool]$Wide) {
+    for ($i = 0; $i -lt $Cards.Count; $i++) {
+        [System.Windows.Controls.Grid]::SetColumn($Cards[$i], $(if ($Wide) { $i } else { 0 }))
+        [System.Windows.Controls.Grid]::SetRow($Cards[$i], $(if ($Wide) { 0 } else { $i }))
+        $Grid.ColumnDefinitions[$i].Width = New-Object System.Windows.GridLength ($(if ($Wide -or $i -eq 0) { 1 } else { 0 })), ([System.Windows.GridUnitType]::Star)
+    }
+}
+
+function Show-PcMonitorPage {
+    $Ui.MonitorPanel.Visibility = 'Visible'
+    $Ui.MonCpuTitle.Text = Get-PcText 'monitor.cpu'
+    $Ui.MonMemTitle.Text = Get-PcText 'monitor.memory'
+    $Ui.MonGpuTitle.Text = Get-PcText 'monitor.gpu'
+    $Ui.MonNetTitle.Text = Get-PcText 'monitor.network'
+    $Ui.MonDiskTitle.Text = Get-PcText 'monitor.disks'
+    $Ui.MonProcTitle.Text = Get-PcText 'monitor.processes'
+    $Ui.MonProcNote.Text = Get-PcText 'monitor.processesNote'
+    $Ui.MonProcHeadName.Text = Get-PcText 'monitor.process'
+    $Ui.MonProcHeadPid.Text = Get-PcText 'monitor.pid'
+    $Ui.MonProcHeadCpu.Text = Get-PcText 'monitor.processCpu'
+    $Ui.MonProcHeadMem.Text = Get-PcText 'monitor.processMemory'
+    $Ui.MonNote.Text = Get-PcText 'monitor.note'
+    foreach ($v in $Ui.MonCpuValue, $Ui.MonMemValue, $Ui.MonGpuValue) { $v.Text = '' }
+    $Ui.MonCores.ItemsSource = $null
+    Start-PcMonitorHere
+    Update-PcMonitor
+}
+
+function Set-PcMonitorRows($Control, [object[]]$Rows) {
+    # Rows are kept between ticks when the list is the same, so bars move instead of blinking
+    $current = @($Control.ItemsSource)
+    if ($current.Count -eq $Rows.Count -and $current.Count -gt 0 -and $current[0] -is [PitCrew.ListItem] -and
+        (@($current | ForEach-Object Id) -join '|') -eq (@($Rows | ForEach-Object { $_.Id }) -join '|')) {
+        for ($i = 0; $i -lt $Rows.Count; $i++) { foreach ($k in $Rows[$i].Keys) { if ($k -ne 'Id') { $current[$i].$k = $Rows[$i][$k] } } }
+        return
+    }
+    $Control.ItemsSource = @(foreach ($r in $Rows) { New-PcItem $r })
+}
+
+function Get-PcMonitorPercentText($Percent) {
+    if ($null -eq $Percent) { return Get-PcText 'monitor.waiting' }
+    Get-PcText 'monitor.percent' -FormatArgs $Percent
+}
+
+function Update-PcMonitor {
+    # One tick: a sample, the view against the previous one, and every card filled from it
+    $sample = try { Get-PcMonitorSample } catch { $null }
+    if (-not $sample) { return }
+    $view = try { ConvertTo-PcMonitorView $script:PcMonitorLast $sample } catch { Write-PcLog "Monitor view: $($_.Exception.Message)" 'Warn'; $null }
+    $script:PcMonitorLast = $sample
+    if (-not $view) { return }
+    $unavailable = Get-PcText 'monitor.unavailable'
+
+    # Processor, and each logical processor
+    $cpu = $view.Cpu
+    $Ui.MonCpuValue.Text = if ($cpu) { Get-PcMonitorPercentText $cpu.Percent } else { Get-PcText 'monitor.waiting' }
+    $Ui.MonCpuBar.Value = if ($cpu) { $cpu.Percent } else { 0 }
+    if ($cpu) {
+        $Ui.MonCoresTitle.Text = Get-PcText 'monitor.cores' -FormatArgs $cpu.Count
+        $i = 0
+        Set-PcMonitorRows $Ui.MonCores @(foreach ($c in @($cpu.Cores)) { $i++; @{ Id = "$i"; Badge = "$i"; Level = [double]$c; Detail = Get-PcMonitorPercentText $c } })
+    }
+    $sys = $view.System
+    $Ui.MonSystem.Text = if ($sys) { (Get-PcText 'monitor.counts' -FormatArgs $sys.Processes, $sys.Threads, $sys.Handles) + "`n" + (Format-PcMonitorUptime $sys.UptimeSeconds) } else { '' }
+
+    # Memory
+    $m = $view.Memory
+    if ($m) {
+        $Ui.MonMemValue.Text = Get-PcMonitorPercentText $m.Percent
+        $Ui.MonMemBar.Value = $m.Percent
+        $Ui.MonMemText.Text = Get-PcText 'monitor.memoryUsed' -FormatArgs (Format-PcBytes $m.UsedBytes), (Format-PcBytes $m.TotalBytes)
+        $Ui.MonMemCommit.Text = Get-PcText 'monitor.committed' -FormatArgs (Format-PcBytes $m.CommittedBytes), (Format-PcBytes $m.CommitLimitBytes)
+    } else { $Ui.MonMemValue.Text = ''; $Ui.MonMemText.Text = $unavailable; $Ui.MonMemCommit.Text = '' }
+
+    # Graphics card: the first one with a name (a PC with two shows the busiest)
+    $gpus = @($view.Gpu | Where-Object { $_ })
+    if ($gpus.Count -eq 0) {
+        $Ui.MonGpuValue.Text = ''
+        $Ui.MonGpuBar.Value = 0
+        $Ui.MonGpuName.Text = Get-PcText 'monitor.gpuNone'
+        $Ui.MonEngines.ItemsSource = $null
+        $Ui.MonGpuMem.Text = ''
+    } else {
+        $g = @($gpus | Sort-Object { if ($null -ne $_.Percent) { $_.Percent } else { -1 } } -Descending)[0]
+        $Ui.MonGpuValue.Text = Get-PcMonitorPercentText $g.Percent
+        $Ui.MonGpuBar.Value = if ($null -ne $g.Percent) { $g.Percent } else { 0 }
+        $Ui.MonGpuName.Text = (@($g.Name, $(if ($null -ne $g.TemperatureC) { Get-PcText 'monitor.gpuTemperature' -FormatArgs $g.TemperatureC })) | Where-Object { $_ }) -join '  ·  '
+        Set-PcMonitorRows $Ui.MonEngines @(foreach ($e in @($g.Engines)) {
+                @{ Id = [string]$e.Type; Title = Get-PcMonitorEngineLabel $e.Type; Badge = Get-PcMonitorPercentText $e.Percent; Level = $(if ($null -ne $e.Percent) { [double]$e.Percent } else { 0.0 }) }
+            })
+        $mem = if ($g.DedicatedTotalBytes) { Get-PcText 'monitor.gpuMemory' -FormatArgs (Format-PcBytes $g.DedicatedUsedBytes), (Format-PcBytes $g.DedicatedTotalBytes) }
+               else { Get-PcText 'monitor.gpuMemoryUsed' -FormatArgs (Format-PcBytes $g.DedicatedUsedBytes) }
+        if ($g.SharedUsedBytes) { $mem += "`n" + (Get-PcText 'monitor.gpuShared' -FormatArgs (Format-PcBytes $g.SharedUsedBytes)) }
+        $Ui.MonGpuMem.Text = $mem
+    }
+
+    # Network: received and sent, per adapter
+    $net = @($view.Network | Where-Object { $_ })
+    Set-PcMonitorRows $Ui.MonNet @(foreach ($n in $net) {
+            @{ Id = [string]$n.Id; Title = [string]$n.Name; Meta = [string]$n.Description
+               Detail = '{0} {1}   ·   {2} {3}' -f (Get-PcText 'monitor.received'), (Format-PcMonitorRate $n.ReceivedBytesPerSec), (Get-PcText 'monitor.sent'), (Format-PcMonitorRate $n.SentBytesPerSec) }
+        })
+    $Ui.MonNetEmpty.Text = if ($null -eq $view.Network) { $unavailable } elseif ($net.Count -eq 0) { Get-PcText 'monitor.networkNone' } else { '' }
+
+    # Disks: read, write and how busy
+    Set-PcMonitorRows $Ui.MonDisks @(foreach ($d in @($view.Disks | Where-Object { $_ })) {
+            $name = if ($d.Letters) { [string]$d.Letters } else { [string]$d.Number }
+            @{ Id = [string]$d.Id; Title = Get-PcText 'monitor.disk' -FormatArgs $name
+               Badge = '{0} {1}' -f (Get-PcText 'monitor.active'), (Get-PcMonitorPercentText $d.ActivePercent)
+               Level = $(if ($null -ne $d.ActivePercent) { [double]$d.ActivePercent } else { 0.0 })
+               Detail = '{0} {1}   ·   {2} {3}' -f (Get-PcText 'monitor.read'), (Format-PcMonitorRate $d.ReadBytesPerSec), (Get-PcText 'monitor.write'), (Format-PcMonitorRate $d.WriteBytesPerSec) }
+        })
+
+    # The busiest programs
+    $procs = @($view.Processes | Where-Object { $_ })
+    $Ui.MonProcs.ItemsSource = @(foreach ($p in $procs) {
+            New-PcItem @{ Id = [string]$p.Pid; Title = [string]$p.Name; Meta = [string]$p.Pid; Badge = '{0:N1}%' -f [double]$p.CpuPercent; Detail = Format-PcBytes ([int64]$p.MemoryBytes) }
+        })
+}
+
 # --- Install apps (src\Modules\Kits.ps1) -----------------------------------------------------------
 
 # One icon per kit (Segoe Fluent Icons / MDL2); a kit not listed here gets the download arrow
@@ -2787,7 +2931,7 @@ function Update-PcThemeBox {
 }
 
 # Every page in the navigation (Nav<Name> and its text Nav<Name>Text in Window.xaml)
-$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode', 'Kits', 'Programs', 'Quarantine',
+$script:PcNavPages = @('Dashboard', 'Monitor', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode', 'Kits', 'Programs', 'Quarantine',
     'Maintenance', 'Apps', 'Updates', 'Drivers', 'Devices', 'Security', 'Health', 'Restore', 'History', 'About')
 
 function New-PcWindow {
@@ -2801,7 +2945,9 @@ function New-PcWindow {
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
         'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
-        'KitsPanel', 'KitsTitle', 'KitTiles', 'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
+        'KitsPanel', 'KitsTitle', 'KitTiles', 'MonitorPanel', 'MonitorTop', 'MonitorMid', 'MonCpuCard', 'MonMemCard', 'MonGpuCard', 'MonNetCard', 'MonDiskCard', 'MonCpuValue', 'MonCpuTitle', 'MonCpuBar', 'MonCoresTitle', 'MonCores', 'MonSystem', 'MonMemValue', 'MonMemTitle', 'MonMemBar', 'MonMemText', 'MonMemCommit',
+        'MonGpuValue', 'MonGpuTitle', 'MonGpuBar', 'MonGpuName', 'MonEngines', 'MonGpuMem', 'MonNetTitle', 'MonNet', 'MonNetEmpty', 'MonDiskTitle', 'MonDisks', 'MonProcTitle', 'MonProcNote',
+        'MonProcHeadName', 'MonProcHeadPid', 'MonProcHeadCpu', 'MonProcHeadMem', 'MonProcs', 'MonNote',  'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
         $Ui[$name] = $window.FindName($name)
     }
     foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav',
@@ -2921,6 +3067,7 @@ function New-PcWindow {
         switch ($script:PcPage) {
             'memory'    { Invoke-PcLoadMemory }
             'dashboard' { Invoke-PcLoadDashboard }
+        'monitor' { Show-PcMonitorPage }
             'security'  { Invoke-PcLoadSecurity }
             'health'    { Invoke-PcLoadHealth }
         }
@@ -2964,6 +3111,17 @@ function New-PcWindow {
             $nav = @($Ui.Nav.Items | Where-Object { [string]$_.Tag -eq $page }) | Select-Object -First 1
             if ($nav) { $Ui.Nav.SelectedItem = $nav }
         })
+    # Cards side by side when they fit, one under the other when not
+    $Ui.MonitorPanel.Add_SizeChanged({
+        param($s, $e)
+        Set-PcMonitorColumns $Ui.MonitorTop @($Ui.MonCpuCard, $Ui.MonMemCard, $Ui.MonGpuCard) ($e.NewSize.Width -ge 760)
+        Set-PcMonitorColumns $Ui.MonitorMid @($Ui.MonNetCard, $Ui.MonDiskCard) ($e.NewSize.Width -ge 560)
+    })
+    # Minimized, the monitor stops reading; back on screen it starts again
+    $window.Add_StateChanged({
+        if ($Ui.Window.WindowState -eq 'Minimized') { Stop-PcMonitorHere }
+        elseif ($script:PcPage -eq 'monitor') { Start-PcMonitorHere }
+    })
     $Ui.KitTiles.Add_SizeChanged({
         param($s, $e)
         $grid = Find-PcVisualChild $Ui.KitTiles ([System.Windows.Controls.Primitives.UniformGrid])
@@ -3039,6 +3197,8 @@ function New-PcWindow {
         # The dashboard's live measures, every tenth tick (two seconds)
         $script:PcLiveTick = ($script:PcLiveTick + 1) % 10
         if ($script:PcLiveTick -eq 0 -and $script:PcPage -eq 'dashboard' -and $Ui.DashboardPanel.IsVisible) { Update-PcLiveMeters }
+        # The live monitor, at the same pace, only while its page shows and the window isn't minimized
+        if ($script:PcLiveTick -eq 0 -and $script:PcPage -eq 'monitor' -and $Ui.MonitorPanel.IsVisible -and $Ui.Window.WindowState -ne 'Minimized') { Update-PcMonitor }
         # The first-time question waits until the window is up and the first page has loaded
         if ($script:PcUpdateStartPending -and -not $script:PcJob -and $Ui.Window.IsVisible -and $Ui.PaletteLayer.Visibility -ne 'Visible') {
             $script:PcUpdateStartPending = $false
@@ -3067,6 +3227,7 @@ function New-PcWindow {
             }
             return
         }
+        Stop-PcMonitorHere
         Stop-PcGameModeHere
     })
 

@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory)][string]$Out,
     [string]$Language = 'en',
-    [ValidateSet('dashboard', 'palette', 'disk', 'health', 'gamemode', 'kits', 'programs', 'quarantine', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
+    [ValidateSet('dashboard', 'monitor', 'palette', 'disk', 'health', 'gamemode', 'kits', 'programs', 'quarantine', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
         'apply-dialog', 'message-dialog', 'confirm-dialog', 'appearance')][string]$Page = 'performance',
     [int]$Width = 1120,
     [int]$Height = 760,
@@ -92,6 +92,8 @@ if ($Page -eq 'analysis-dialog') {
     Wait-PcJob
     if ($AsAdmin) { Show-PcPage $Page; Wait-PcJob }
     if ($Page -eq 'updates' -and $Search) { Invoke-PcSearchUpdates; Wait-PcJob }
+    # The monitor: a second reading, so rates and per-core use show
+    if ($Page -eq 'monitor') { Start-Sleep -Seconds 2; Update-PcMonitor }
     if ($Page -eq 'disk' -and $ScanPath) { $script:PcDiskDrive = $ScanPath; Invoke-PcScanDisk; Wait-PcJob }
     if ($Page -eq 'programs' -and $SampleLeftovers) {
         # The list shown after an uninstall, with made-up leftovers (nothing is uninstalled or read)

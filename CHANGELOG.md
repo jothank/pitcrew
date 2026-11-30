@@ -11,6 +11,10 @@
   the window, in two columns when it is wide, and lists every page.
 - **Appearance:** the gear at the top changes the interface size (90 to 125%, dialogs included) and
   the accent color (red, blue, green, purple, orange or pink); both are remembered.
+- **Live monitor:** a new page with the processor (each core too), memory, graphics card (each
+  engine, video memory, and the temperature on NVIDIA cards through a signed nvidia-smi), network,
+  disks and the busiest programs, read every 2 seconds only while the page is on screen and the
+  window isn't minimized. It only reads.
 - **Install apps:** a new page with 57 well-known apps in 8 categories (each winget id checked
   against the official winget repository) and 5 kits that tick a ready-made set. Nothing comes
   ticked; the ticked apps are installed one by one with winget, can be cancelled between apps, and

@@ -38,6 +38,7 @@ pelo Windows Update, tudo numa janela só.
 | Área | O que faz |
 |---|---|
 | Painel | A primeira página: o PC num relance (Windows, processador, memória, discos, última inicialização completa), a memória em uso, o que o PitCrew mudou e continua valendo, cada mudança antes e agora, e totais daí em diante (espaço liberado, apps removidos, drivers instalados, ajustes aplicados). Só fatos: sem nota |
+| Monitor ao vivo | Processador (e cada núcleo), memória, placa de vídeo (cada motor, memória de vídeo e, na NVIDIA, temperatura), rede e discos agora, e os programas que mais usam o processador. Lido a cada 2 segundos só com a página aberta; não muda nada |
 | Análise automática | Escolha um perfil (Essencial, Jogos, Mais privacidade) e o PitCrew lista o que ajustaria, limparia, removeria e tiraria da inicialização, cada item dizendo como volta atrás. Só vêm marcados os ajustes seguros (que dá para desfazer) e a limpeza (que não dá); você desmarca o que não quiser, confirma que a escolha é sua e aplica tudo de uma vez |
 | Busca rápida | Ctrl+K (ou a caixa no topo) acha qualquer página ou ajuste pelo nome, sem ligar para acento ou maiúscula, e abre. Ela só abre páginas: nada é aplicado por ela |
 | Instalar apps | 57 apps conhecidos em 8 categorias e 5 kits prontos (essenciais, jogos, trabalho, programação, criação); o kit só marca os apps. O PitCrew instala os marcados um a um com o winget, da fonte oficial de cada fabricante. Abrir a página não acessa a internet |

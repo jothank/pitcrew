@@ -37,6 +37,7 @@ disk cleanup, removal of preinstalled apps and driver updates from Windows Updat
 | Area | What it does |
 |---|---|
 | Dashboard | The first page: the PC at a glance (Windows, processor, memory, drives, last full start), memory in use, what PitCrew changed and is still in place, each change before and now, and totals from then on (space freed, apps removed, drivers installed, tweaks applied). Facts only: no score |
+| Live monitor | Processor (each core too), memory, graphics card (each engine, video memory and, on NVIDIA, temperature), network and disks right now, and the programs using the processor most. Read every 2 seconds only while the page is open; it changes nothing |
 | Automatic analysis | Pick a profile (Essentials, Gaming, More privacy) and PitCrew lists what it would tweak, clean, remove and take out of startup, each with how it comes back. Only safe tweaks (they can be undone) and cleanup (it can't) come ticked; you untick what you don't want, confirm that the choice is yours, and apply it all in one go |
 | Quick search | Ctrl+K (or the box at the top) finds any page or setting by name, accents and case aside, and opens it. It only opens pages: nothing is applied from it |
 | Install apps | 57 well-known apps in 8 categories and 5 ready-made kits (essentials, gaming, work, development, creative); a kit only ticks its apps. PitCrew installs the ticked ones one by one with winget, from each publisher's official source. Opening the page doesn't go online |

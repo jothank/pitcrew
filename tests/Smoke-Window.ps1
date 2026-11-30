@@ -147,6 +147,16 @@ Test-Page 'startup kinds filter' { $Ui.StatusFilter.SelectedItem = @($Ui.StatusF
     $Ui.StatusFilter.SelectedIndex = 0
     $ok
 }
+Test-Page 'monitor' { Show-PcPage 'monitor'; Start-Sleep -Seconds 2; Update-PcMonitor } {
+    param($items)
+    $cores = @($Ui.MonCores.ItemsSource).Count
+    $procs = @($Ui.MonProcs.ItemsSource).Count
+    Write-Host "    cpu $($Ui.MonCpuValue.Text), memory $($Ui.MonMemValue.Text), gpu '$($Ui.MonGpuName.Text)', $cores cores, $procs programs, network $(@($Ui.MonNet.ItemsSource).Count), disks $(@($Ui.MonDisks.ItemsSource).Count)"
+    $texts = @($Ui.MonCpuValue.Text, $Ui.MonMemText.Text, $Ui.MonGpuName.Text, $Ui.MonSystem.Text, $Ui.MonProcTitle.Text, $Ui.MonNote.Text)
+    $Ui.MonitorPanel.Visibility -eq 'Visible' -and $script:PcMonitorOn -and $cores -eq [Environment]::ProcessorCount -and $procs -gt 0 -and
+        @($texts | Where-Object { $_ -like 'monitor.*' }).Count -eq 0
+}
+Test-Page 'leaving monitor' { Show-PcPage 'privacy' } { param($items) $Ui.MonitorPanel.Visibility -eq 'Collapsed' -and -not $script:PcMonitorOn }
 Test-Page 'kits' { Show-PcPage 'kits' } {
     param($items)
     # The catalog only: nothing checked online, nothing ticked, every kit tile ticks only its own apps

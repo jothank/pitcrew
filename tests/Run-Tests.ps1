@@ -678,7 +678,7 @@ try {
         foreach ($f in 'desktop', 'laptop') { $used += "dashboard.$f" }
         foreach ($s in $script:PcStartTypes.Keys) { $used += "dashboard.start.$s" }
         foreach ($u in 'history', 'none', 'reinstall', 'startup') { $used += "analysis.undo.$u" }
-        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health', 'programs', 'quarantine', 'kits') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health', 'programs', 'quarantine', 'kits', 'monitor') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
         foreach ($c in $script:PcKitCategories) { $used += "kits.cat.$c" }
         foreach ($r in $script:PcKitResultNames) { $used += "kits.result.$r" }
         foreach ($w in 'user', 'untrusted', 'unparsed') { $used += "programs.launch.$w" }
