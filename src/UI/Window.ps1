@@ -2011,7 +2011,9 @@ function Invoke-PcToggleSchedule {
         $res = $r[-1]
         if ($script:PcPage -eq 'cleanup') { Show-PcScheduleCard $res.State }
         if ($res.Error) { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $res.Error) 'Error' }
-        elseif ($res.State -and $res.State.On) { $Ui.StatusText.Text = Get-PcText 'schedule.turnedOn' }
+        # Done, but its state couldn't be read back: said so, never guessed
+        elseif (-not $res.State) { $Ui.StatusText.Text = Get-PcText 'schedule.notRead' }
+        elseif ($res.State.On) { $Ui.StatusText.Text = Get-PcText 'schedule.turnedOn' }
         else { $Ui.StatusText.Text = Get-PcText 'schedule.turnedOff' }
     }
 }
