@@ -122,6 +122,51 @@ try {
         Assert-Equal (Get-PcText 'gamemode.off.nothing') (Get-PcGameModeReportText ([pscustomobject]@{ Invalid = $false; Plan = $null; Services = @() })) 'nothing to put back'
     }
 
+    Test-Case 'game mode: a performance plan already in use stays, power plan tweaks wait for it to end, and only the owner puts it back' {
+        # PitCrew's own Ultimate copy counts as a performance plan: never switched down to High
+        $pitcrewUltimate = '6b1f3c0e-7a52-4c1d-9e0f-2d4b8a6c5e10'
+        $script:FakePower.Schemes = @($balanced, $high, $pitcrewUltimate)
+        $script:FakePower.Active = $pitcrewUltimate
+        $script:GmServices = @{ WSearch = $true }
+        $r = Start-PcGameMode -Power $true -PauseIndexing $true
+        Assert-Equal $pitcrewUltimate $script:FakePower.Active 'Ultimate stays'
+        Assert-True (-not $r.Plan -and $r.Changed) 'only indexing paused'
+        [void](Stop-PcGameMode)
+
+        # While game mode holds the plan, a power plan tweak is refused (it would record game mode's
+        # plan as "before" and be undone when game mode ends)
+        $script:FakePower.Active = $balanced
+        [void](Start-PcGameMode -Power $true -PauseIndexing $false)
+        $tweak = New-TestTweak 'test.gm-plan' @([pscustomobject]@{ type = 'powerPlan'; guid = $high; source = $high })
+        $refused = $false
+        try { Invoke-PcPowerPlanAction $tweak.actions[0] | Out-Null } catch { $refused = $_.Exception.Message -eq (Get-PcText 'gamemode.planBusy') }
+        Assert-True $refused 'apply refused'
+        $refused = $false
+        try { Undo-PcPowerPlanAction $tweak.actions[0] ([pscustomobject]@{ before = [pscustomobject]@{ activeScheme = $balanced; created = $false } }) } catch { $refused = $_.Exception.Message -eq (Get-PcText 'gamemode.planBusy') }
+        Assert-True $refused 'undo refused'
+        Assert-Equal $high $script:FakePower.Active 'the plan game mode set is untouched'
+
+        # A second window can't turn it on over the first one's file
+        $threw = $false
+        try { Save-PcGameModeState (Get-PcGameModeState) -New } catch { $threw = $_.Exception.Message -eq (Get-PcText 'gamemode.alreadyOn') }
+        Assert-True $threw 'checked and written under one lock'
+        # Ownership is read from the file: another process's record is not this window's to undo
+        $state = Get-PcGameModeState
+        Assert-True (Test-PcGameModeOwnedHere $state) 'this process owns it'
+        $raw = Read-PcJson (Get-PcGameModeFile); $raw.ownerPid = $PID + 1; Write-PcJson (Get-PcGameModeFile) $raw
+        Assert-True (-not (Test-PcGameModeOwnedHere (Get-PcGameModeState))) 'another PID does not'
+        [void](Stop-PcGameMode)
+        Assert-Equal $balanced $script:FakePower.Active 'put back'
+
+        # A file that can't be used doesn't block turning it on again
+        Set-Content -LiteralPath (Get-PcGameModeFile) -Value 'not json' -Encoding UTF8
+        $r = Start-PcGameMode -Power $true -PauseIndexing $false
+        Assert-True ($r.Changed -and $script:FakePower.Active -eq $high) 'started over'
+        [void](Stop-PcGameMode)
+        # Already off (another window turned it off): the message says nothing to put back
+        Assert-Equal (Get-PcText 'gamemode.off.nothing') (Get-PcGameModeReportText (Stop-PcGameMode)) 'no empty message'
+    }
+
     Test-Case 'game mode: the real service calls refuse to run in tests' {
         foreach ($name in 'Stop-PcServiceNow', 'Start-PcServiceNow') {
             $threw = $false

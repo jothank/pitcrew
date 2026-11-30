@@ -634,7 +634,7 @@
   "gamemode.off.nothing": "Rien à remettre en place.",
   "gamemode.off.invalid": "Le fichier du mode jeu n'a pas pu être lu et a été écarté ; rien n'a été changé à cause de lui.",
   "gamemode.recovered": "Le mode jeu était resté activé (PitCrew s'est fermé sans le désactiver). Déjà remis en place :\n\n{0}",
-  "gamemode.recoverNeedsAdmin": "Le mode jeu est resté activé la dernière fois. Ouvrez PitCrew en administrateur pour remettre le mode d'alimentation.",
+  "gamemode.recoverNeedsAdmin": "Le mode jeu est resté activé la dernière fois. Ouvrez PitCrew en administrateur pour remettre le mode d'alimentation et l'indexation de la recherche.",
   "gamemode.chip": "Mode jeu activé",
   "status.gameModeOn": "Activation du mode jeu...",
   "status.gameModeOff": "Désactivation du mode jeu...",
@@ -697,7 +697,7 @@
   "health.battery.title": "Batterie",
   "health.battery.titleNamed": "Batterie : {0}",
   "health.battery.wear": "Usure : {0} %",
-  "health.battery.capacity": "Contient {0} Wh une fois pleine ; {1} Wh à l'état neuf.",
+  "health.battery.capacity": "Contient {0} Wh une fois pleine ; capacité nominale : {1} Wh.",
   "health.battery.full": "Contient {0} Wh une fois pleine.",
   "health.battery.noDesign": "La batterie n'indique pas sa capacité d'origine, son usure ne peut donc pas être calculée.",
   "health.battery.cycles": "Cycles de charge : {0}",
@@ -755,5 +755,7 @@
   "health.chart.battery.tip": "{0} : {1} Wh sur {2} Wh (usure {3} %)",
   "health.chart.battery.tipPlain": "{0} : {1} Wh",
   "health.unit.seconds": "s",
-  "health.unit.wh": "Wh"
+  "health.unit.wh": "Wh",
+  "gamemode.planBusy": "Le mode jeu tient le mode d'alimentation. Désactivez d'abord le mode jeu, puis changez le mode.",
+  "msg.cancelBeforeClose": "Arrêt de la lecture du disque. Refermez PitCrew dans un instant."
 }

@@ -108,6 +108,8 @@ function Close-PcProcessWindows([string[]]$Keys) {
         $p = Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue
         if (-not $p -or (Get-PcProcessKey $p) -ne $key) { continue }
         if ($p.Id -eq $PID -or $script:PcMemoryProtected -contains $p.ProcessName -or -not (Test-PcClosableWindow $p)) { continue }
+        # A test must never close a real window (the tests replace this function)
+        Assert-PcRealSystem "close $($p.ProcessName)"
         try { if ($p.CloseMainWindow()) { $asked++ } } catch { Write-PcLog "Close $($p.ProcessName): $($_.Exception.Message)" 'Warn' }
     }
     $asked

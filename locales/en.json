@@ -634,7 +634,7 @@
   "gamemode.off.nothing": "Nothing to put back.",
   "gamemode.off.invalid": "The game mode file could not be read and was discarded; nothing was changed because of it.",
   "gamemode.recovered": "Game mode was still on (PitCrew closed without turning it off). Put back:\n\n{0}",
-  "gamemode.recoverNeedsAdmin": "Game mode was left on last time. Open PitCrew as administrator to put the power plan back.",
+  "gamemode.recoverNeedsAdmin": "Game mode was left on last time. Open PitCrew as administrator to put the power plan and the search indexing back.",
   "gamemode.chip": "Game mode on",
   "status.gameModeOn": "Turning on game mode...",
   "status.gameModeOff": "Turning off game mode...",
@@ -697,7 +697,7 @@
   "health.battery.title": "Battery",
   "health.battery.titleNamed": "Battery: {0}",
   "health.battery.wear": "{0}% worn",
-  "health.battery.capacity": "Holds {0} Wh when full; it held {1} Wh when new.",
+  "health.battery.capacity": "Holds {0} Wh when full; rated for {1} Wh.",
   "health.battery.full": "Holds {0} Wh when full.",
   "health.battery.noDesign": "The battery doesn't report its capacity when new, so its wear can't be worked out.",
   "health.battery.cycles": "Charge cycles: {0}",
@@ -755,5 +755,7 @@
   "health.chart.battery.tip": "{0}: {1} Wh of {2} Wh ({3}% worn)",
   "health.chart.battery.tipPlain": "{0}: {1} Wh",
   "health.unit.seconds": "s",
-  "health.unit.wh": "Wh"
+  "health.unit.wh": "Wh",
+  "gamemode.planBusy": "Game mode is holding the power plan. Turn game mode off first, then change the plan.",
+  "msg.cancelBeforeClose": "Stopping the reading of the drive. Close PitCrew again in a moment."
 }

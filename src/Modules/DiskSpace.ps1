@@ -93,7 +93,7 @@ namespace PitCrew {
         // Reparse tags with this bit (junctions, mount points, symlinks) name another place
         const uint TAG_NAME_SURROGATE = 0x20000000;
         const int FIND_EX_INFO_BASIC = 1, FIND_FIRST_EX_LARGE_FETCH = 2;
-        const int ERROR_FILE_NOT_FOUND = 2, ERROR_NO_MORE_FILES = 18;
+        const int ERROR_FILE_NOT_FOUND = 2, ERROR_ACCESS_DENIED = 5, ERROR_NO_MORE_FILES = 18;
         static readonly IntPtr INVALID_HANDLE = new IntPtr(-1);
 
         // WIN32_FIND_DATAW; the FILETIMEs are split in two so nothing gets 8-byte padding
@@ -208,7 +208,9 @@ namespace PitCrew {
                 IntPtr h = FindFirstFileExW(@"\\?\" + prefix + "*", FIND_EX_INFO_BASIC, out fd, 0, IntPtr.Zero, FIND_FIRST_EX_LARGE_FETCH);
                 if (h == INVALID_HANDLE) {
                     int error = Marshal.GetLastWin32Error();
-                    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_NO_MORE_FILES) { node.Denied = true; denied++; }
+                    // Only "access denied" is what administrator rights would open; other errors (a cloud
+                    // provider that is not running, say) leave the folder unread without blaming rights
+                    if (error == ERROR_ACCESS_DENIED) { node.Denied = true; denied++; }
                     continue;
                 }
                 try {
@@ -226,6 +228,9 @@ namespace PitCrew {
                             var child = new DiskNode(name, node);
                             node.Children.Add(child);
                             node.Folders++;
+                            // A OneDrive folder whose contents are only in the cloud: opening it would make
+                            // OneDrive fetch its listing from the internet, so it is counted, not entered
+                            if ((attributes & ATTR_RECALL_ON_OPEN) != 0) continue;
                             pending.Push(new KeyValuePair<DiskNode, string>(child, prefix + name));
                             continue;
                         }
@@ -269,8 +274,8 @@ namespace PitCrew {
                     } while (FindNextFileW(h, out fd));
                     if (!cancelled) {
                         int error = Marshal.GetLastWin32Error();
-                        // Listing stopped halfway: what was read stays, the folder is marked
-                        if (error != ERROR_NO_MORE_FILES) { node.Denied = true; denied++; }
+                        // Listing stopped halfway: what was read stays; marked only when rights stopped it
+                        if (error == ERROR_ACCESS_DENIED) { node.Denied = true; denied++; }
                     }
                 } finally {
                     FindClose(h);
@@ -404,6 +409,8 @@ function ConvertTo-PcFolderRows {
         $rows.Add([pscustomobject]@{
                 Name = $c.Name; Path = $c.Path; Bytes = [int64]$c.Bytes; Percent = Get-PcShare $c.Bytes $Node.Bytes
                 Files = [int64]$c.Files; Folders = [int64]$c.Folders; Denied = [bool]$c.Denied; Kind = 'folder'
+                # The folder itself, so the page can open it without searching thousands of siblings
+                Node = $c
             })
     }
     if ($Node.OwnFilesBytes -gt 0) {

@@ -165,7 +165,7 @@ function Start-PcJob {
         AddArgument((Get-PcContextArgs)).
         AddArgument($Work.ToString()).
         AddArgument($jobArgs)
-    $script:PcJob = @{ PS = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone; Sync = $sync }
+    $script:PcJob = @{ PS = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone; Sync = $sync; Cancellable = [bool]$Cancellable }
     Set-PcBusy $true $Status
     if ($Cancellable) { $Ui.CancelJob.IsEnabled = $true; $Ui.CancelJob.Visibility = 'Visible' }
 }
@@ -919,6 +919,8 @@ function Move-PcPaletteSelection([int]$Step) {
 
 function Invoke-PcPaletteEntry($Item) {
     if (-not $Item) { return }
+    # Nothing opens while a job runs: the navigation is locked then
+    if ($script:PcJob) { Close-PcPalette; return }
     $entry = $Item.Data
     Close-PcPalette
     $nav = @($Ui.Nav.Items | Where-Object { [string]$_.Tag -eq $entry.Page }) | Select-Object -First 1
@@ -946,8 +948,11 @@ function Update-PcLiveMeters {
     # The "Right now" card, every two seconds while the dashboard is on screen (the window's timer)
     $sample = try { Get-PcLiveSample } catch { $null }
     if (-not $sample) { return }
+    # A sample from long ago (the dashboard was left) would average the whole time away
+    if ($script:PcLiveAt -and ((Get-Date) - $script:PcLiveAt).TotalSeconds -gt 5) { $script:PcLiveLast = $null }
     $meters = ConvertTo-PcLiveMeters $script:PcLiveLast $sample
     $script:PcLiveLast = $sample
+    $script:PcLiveAt = Get-Date
     $show = {
         param($Meter, $Label, $Value, $Bar)
         if (-not $Meter) { $Value.Text = Get-PcText 'state.Error'; $Bar.Value = 0; return }
@@ -1929,8 +1934,7 @@ function Invoke-PcDiskRowClick($Source) {
         return
     }
     if (-not $item.Selectable) { return }
-    $child = @($script:PcDiskTrail[-1].Children | Where-Object { $_.Path -eq $row.Path }) | Select-Object -First 1
-    if ($child) { $script:PcDiskTrail += $child; Show-PcDiskFolder }
+    if ($row.Node) { $script:PcDiskTrail += $row.Node; Show-PcDiskFolder }
 }
 
 # --- Health (src\Modules\Health.ps1) -------------------------------------------------------------
@@ -1967,7 +1971,6 @@ function Invoke-PcLoadHealth {
 # --- Game mode (src\Modules\GameMode.ps1) ---------------------------------------------------------
 
 $script:PcGameModeState = $null    # what the last read found (on, in this window or another)
-$script:PcGameModeOwned = $false   # this window turned it on and puts it back when it closes
 $script:PcGameModeNames = @{}      # power plan names, for the messages
 
 function Update-PcGameChip {
@@ -1996,16 +1999,17 @@ function Invoke-PcLoadGameMode {
             $lines = @(Get-PcText 'gamemode.state.on' -FormatArgs $state.Started.ToString('t'))
             if ($state.Plan) { $lines += Get-PcText 'gamemode.state.plan' -FormatArgs (& $planName $state.Plan), (& $planName $state.PreviousPlan) }
             if (@($state.Services).Count -gt 0) { $lines += Get-PcText 'gamemode.state.indexing' }
-            if (-not $script:PcGameModeOwned -and (Test-PcGameModeOwnerAlive $state) -and $state.OwnerPid -ne $PID) { $lines += Get-PcText 'gamemode.state.otherWindow' }
+            if (-not (Test-PcGameModeOwnedHere $state) -and (Test-PcGameModeOwnerAlive $state)) { $lines += Get-PcText 'gamemode.state.otherWindow' }
             $Ui.GameHeroText.Text = $lines -join "`n"
         } else {
             $Ui.GameHeroText.Text = Get-PcText 'gamemode.hero.offText'
         }
         Start-PcFadeIn $Ui.GameHero
         $section = Get-PcText 'gamemode.section.system'
-        $planOk = $o.Plan -and $o.CurrentPlan -ne $o.Plan
+        # Nothing to switch when the plan in use is already one made for performance
+        $planOk = $o.Plan -and -not $o.PlanIsFast
         $planDetail = if ($planOk) { Get-PcText 'gamemode.opt.plan.detail' -FormatArgs (& $planName $o.CurrentPlan) }
-            elseif ($o.Plan) { Get-PcText 'gamemode.opt.plan.already' -FormatArgs (& $planName $o.Plan) }
+            elseif ($o.Plan) { Get-PcText 'gamemode.opt.plan.already' -FormatArgs (& $planName $o.CurrentPlan) }
             else { Get-PcText 'gamemode.opt.plan.none' }
         $items = @(
             # The plan comes ticked: it is the heart of game mode and always put back
@@ -2042,10 +2046,13 @@ function Invoke-PcStartGameMode {
     Start-PcJob -Work $work -Arguments @{ Power = [bool]$plan; Pause = $index; Keys = $keys } -Status (Get-PcText 'status.gameModeOn') -OnDone {
         param($r)
         $res = $r[-1]
-        $script:PcGameModeOwned = [bool]$res.Changed
-        $lines = @(Get-PcText $(if ($res.Changed) { 'gamemode.started' } else { 'gamemode.nothing' }))
+        # The first line says what really happened: on, or truly nothing; apps closed and failures
+        # follow on their own lines
+        $lines = @()
+        if ($res.Changed) { $lines += Get-PcText 'gamemode.started' }
+        elseif ($res.Closed -eq 0 -and @($res.Failed).Count -eq 0) { $lines += Get-PcText 'gamemode.nothing' }
         if (@($res.Failed) -contains 'plan') { $lines += Get-PcText 'gamemode.failed.plan' }
-        if (@($res.Failed | Where-Object { $_ -ne 'plan' }).Count -gt 0) { $lines += Get-PcText 'gamemode.failed.service' }
+        if (@($res.Failed | Where-Object { $_ -ne 'plan' -and $_ -ne 'apps' }).Count -gt 0) { $lines += Get-PcText 'gamemode.failed.service' }
         if ($res.Closed -gt 0) { $lines += Get-PcText 'gamemode.closed' -FormatArgs $res.Closed }
         Show-PcMessage ($lines -join "`n`n")
         Invoke-PcLoadGameMode
@@ -2055,7 +2062,6 @@ function Invoke-PcStartGameMode {
 function Invoke-PcStopGameMode {
     Start-PcJob -Work { param($Sync) Stop-PcGameMode } -Status (Get-PcText 'status.gameModeOff') -OnDone {
         param($r)
-        $script:PcGameModeOwned = $false
         $script:PcGameModeState = $null
         Update-PcGameChip
         Show-PcMessage (Get-PcGameModeReportText $r[-1] $script:PcGameModeNames)
@@ -2065,7 +2071,9 @@ function Invoke-PcStopGameMode {
 
 function Invoke-PcGameModeRecovery {
     # At start: game mode left on by a PitCrew that is gone (a crash, a restart) is put back now
-    $state = try { Get-PcGameModeState } catch { Write-PcLog "Game mode state not read: $($_.Exception.Message)" 'Warn'; $null }
+    $state = $null
+    try { $state = Get-PcGameModeState }
+    catch { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message) 'Warning'; return }
     if (-not $state) { return }
     if (-not $state.Invalid -and (Test-PcGameModeOwnerAlive $state)) { $script:PcGameModeState = $state; Update-PcGameChip; return }
     if (-not $script:PcIsAdmin) { Show-PcMessage (Get-PcText 'gamemode.recoverNeedsAdmin') 'Warning'; return }
@@ -2076,14 +2084,35 @@ function Invoke-PcGameModeRecovery {
     }
 }
 
-function Stop-PcGameModeOnClose {
-    # Closing the window ends the session: plan and indexing go back before PitCrew exits
-    if (-not $script:PcGameModeOwned) { return }
-    $script:PcGameModeOwned = $false
+function Stop-PcGameModeHere([switch]$Quiet) {
+    # Puts back what this window turned on, read from the file (never from memory). -Quiet at the
+    # end of the Windows session: there is no time or screen left for a message.
+    $state = $null
+    try { $state = Get-PcGameModeState } catch { Write-PcLog "Game mode state not read on close: $($_.Exception.Message)" 'Error' }
+    if (-not (Test-PcGameModeOwnedHere $state)) { return }
     try {
         $report = Stop-PcGameMode
-        Show-PcMessage (Get-PcGameModeReportText $report (Get-PcPowerSchemeNames))
-    } catch { Write-PcLog "Game mode not put back on close: $($_.Exception.Message)" 'Error' }
+        $script:PcGameModeState = $null
+        if (-not $Quiet) { Show-PcMessage (Get-PcGameModeReportText $report (Get-PcPowerSchemeNames)) }
+    } catch {
+        Write-PcLog "Game mode not put back: $($_.Exception.Message)" 'Error'
+        if (-not $Quiet) { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message) 'Warning' }
+    }
+}
+
+function Register-PcSessionEndHook($Window) {
+    # Shutting down or signing out never raises the window's Closing: Windows sends WM_ENDSESSION
+    # (0x16) instead. With Fast Startup a stopped service would even outlive the "shut down", so
+    # game mode is put back there too.
+    $handle = (New-Object System.Windows.Interop.WindowInteropHelper($Window)).Handle
+    $source = [System.Windows.Interop.HwndSource]::FromHwnd($handle)
+    if (-not $source) { return }
+    $script:PcSessionHook = [System.Windows.Interop.HwndSourceHook] {
+        param($hwnd, $msg, $wParam, $lParam, [ref]$handled)
+        if ($msg -eq 0x16 -and $wParam -ne [IntPtr]::Zero) { Stop-PcGameModeHere -Quiet }
+        return [IntPtr]::Zero
+    }
+    $source.AddHook($script:PcSessionHook)
 }
 
 # --- Program updates (src\Modules\Updates.ps1) ----------------------------------------------------
@@ -2335,7 +2364,10 @@ function New-PcWindow {
     $savedTheme = Get-PcPreference 'Theme'
     $script:PcThemeChoice = if (@('auto', 'light', 'dark') -contains $savedTheme) { $savedTheme } else { 'auto' }
     Set-PcTheme $script:PcThemeChoice
-    $window.Add_SourceInitialized({ Set-PcTitleBarTheme $Ui.Window $script:PcTheme })
+    $window.Add_SourceInitialized({
+        Set-PcTitleBarTheme $Ui.Window $script:PcTheme
+        Register-PcSessionEndHook $Ui.Window
+    })
 
     $iconFile = Join-Path $Pc.Root 'assets\pitcrew.ico'
     if (Test-Path -LiteralPath $iconFile) {
@@ -2386,7 +2418,11 @@ function New-PcWindow {
     $Ui.QuickSearch.Add_Click({ Open-PcPalette })
     $Ui.PaletteBox.Add_TextChanged({ Update-PcPalette })
     $Ui.PaletteScrim.Add_MouseLeftButtonDown({ Close-PcPalette })
-    $Ui.PaletteList.Add_PreviewMouseLeftButtonUp({ Invoke-PcPaletteEntry $Ui.PaletteList.SelectedItem })
+    # Only a release over an entry opens it: dragging the scroll bar of a long list must not
+    $Ui.PaletteList.Add_PreviewMouseLeftButtonUp({
+        param($s, $e)
+        if ([System.Windows.Controls.ItemsControl]::ContainerFromElement($Ui.PaletteList, $e.OriginalSource)) { Invoke-PcPaletteEntry $Ui.PaletteList.SelectedItem }
+    })
     $window.Add_PreviewKeyDown({
         param($s, $e)
         if ($e.Key -eq 'K' -and [System.Windows.Input.Keyboard]::Modifiers -eq 'Control') { $e.Handled = $true; Open-PcPalette; return }
@@ -2499,12 +2535,12 @@ function New-PcWindow {
         $script:PcLiveTick = ($script:PcLiveTick + 1) % 10
         if ($script:PcLiveTick -eq 0 -and $script:PcPage -eq 'dashboard' -and $Ui.DashboardPanel.IsVisible) { Update-PcLiveMeters }
         # The first-time question waits until the window is up and the first page has loaded
-        if ($script:PcUpdateStartPending -and -not $script:PcJob -and $Ui.Window.IsVisible) {
+        if ($script:PcUpdateStartPending -and -not $script:PcJob -and $Ui.Window.IsVisible -and $Ui.PaletteLayer.Visibility -ne 'Visible') {
             $script:PcUpdateStartPending = $false
             try { Initialize-PcUpdateCheck } catch { Write-PcLog "New-version check not started: $($_.Exception.Message)" 'Warn' }
         }
         # Game mode left on by a PitCrew that closed without turning it off (set by Show-PcWindow only)
-        if ($script:PcGameModeCheckPending -and -not $script:PcJob -and $Ui.Window.IsVisible) {
+        if ($script:PcGameModeCheckPending -and -not $script:PcJob -and $Ui.Window.IsVisible -and $Ui.PaletteLayer.Visibility -ne 'Visible') {
             $script:PcGameModeCheckPending = $false
             Invoke-PcGameModeRecovery
         }
@@ -2513,14 +2549,26 @@ function New-PcWindow {
     $Ui.Timer = $timer
     $window.Add_Closing({
         param($s, $e)
-        # Closing mid-job would cut a restore point or an install in half
-        if ($script:PcJob) { $e.Cancel = $true; Show-PcMessage (Get-PcText 'msg.waitForJob'); return }
-        Stop-PcGameModeOnClose
+        # Closing mid-job would cut a restore point or an install in half. A job that can stop
+        # halfway (reading a drive) is asked to stop, and the window closes once it has.
+        if ($script:PcJob) {
+            $e.Cancel = $true
+            if ($script:PcJob.Cancellable) {
+                $script:PcJob.Sync.Cancel = $true
+                $Ui.StatusText.Text = Get-PcText 'status.cancelling'
+                Show-PcMessage (Get-PcText 'msg.cancelBeforeClose')
+            } else {
+                Show-PcMessage (Get-PcText 'msg.waitForJob')
+            }
+            return
+        }
+        Stop-PcGameModeHere
     })
 
     Set-PcStaticTexts
     # The first sample, so the processor's use is known by the time the dashboard shows
     $script:PcLiveLast = try { Get-PcLiveSample } catch { $null }
+    $script:PcLiveAt = Get-Date
     $Ui.Nav.SelectedItem = $Ui.NavDashboard
     return $window
 }

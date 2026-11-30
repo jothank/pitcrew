@@ -166,14 +166,14 @@ Test-Case 'health: the battery report is written only as administrator, into a n
         $threw = $false
         try { [void](Get-PcBatteryHistory $true) } catch { $threw = $_.Exception.Message -like '*exit 1*' }
         Assert-True $threw 'no report is an error, not an empty history'
-        Assert-Equal 0 @(Get-ChildItem -LiteralPath (Join-Path $testData 'reports') -Force).Count 'nothing left behind'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $testData 'reports'))) 'nothing left behind, the reports folder included'
 
         # A data folder that isn't provably PitCrew's (the test folder belongs to the user running
         # the tests) is never written to, even as administrator
         $redirect = $Pc.RegistryRedirect
         $Pc.RegistryRedirect = $null
         try { $untrusted = Get-PcBatteryHistory $true } finally { $Pc.RegistryRedirect = $redirect }
-        Assert-Equal 'True|True|2' ('{0}|{1}|{2}' -f ($null -eq $untrusted.Items), $untrusted.NeedsAdmin, $script:HealthReportCalls.Count) 'untrusted data folder: no report'
+        Assert-Equal 'True|False|2' ('{0}|{1}|{2}' -f ($null -eq $untrusted.Items), $untrusted.NeedsAdmin, $script:HealthReportCalls.Count) 'untrusted data folder: no report, and not blamed on rights'
     } finally { Restore-HealthReaders }
 }
 
@@ -210,12 +210,12 @@ Test-Case 'health: reliability records are sorted into kinds by source and id, n
         New-HealthTestRecord 'Microsoft-Windows-UserPnp' 20003 '2026-11-24T10:00:00' 'Driver' 'Driver Management has concluded the process to add Service.'
         New-HealthTestRecord 'Application Error' 1000 '2026-10-15T10:00:00' 'old.exe' 'Before the last 30 days')
     $p = ConvertTo-PcProblems $records $now
-    Assert-Equal 'appCrash=1 appHang=1 windowsFailure=4 updateFailed=1 other=1' (($script:PcHealthKinds | ForEach-Object { '{0}={1}' -f $_, $p.Counts[$_] }) -join ' ') 'successes, duplicates and older records left out'
-    Assert-Equal 'appCrash|appHang|windowsFailure|other|updateFailed' ((@($p.Problems) | Select-Object -First 5 | ForEach-Object Kind) -join '|') 'newest first'
+    Assert-Equal 'appCrash=1 appHang=1 windowsFailure=2 updateFailed=1 other=2' (($script:PcHealthKinds | ForEach-Object { '{0}={1}' -f $_, $p.Counts[$_] }) -join ' ') 'successes, duplicates, one crash recorded twice and older records left out; a recovered hardware error is not a Windows failure'
+    Assert-Equal 'appCrash|appHang|other|other|updateFailed' ((@($p.Problems) | Select-Object -First 5 | ForEach-Object Kind) -join '|') 'newest first'
     $shutdown = @($p.Problems) | Where-Object { $_.Date -eq [datetime]'2026-11-04T08:20:00' }
     Assert-Equal 'The previous system shutdown at 08:13:48 on 04/11/2026 was unexpected.' $shutdown.Message 'direction marks removed'
     Assert-Equal 'Faulting application name: diskpart.exe, version: 10.0.26100.1150' (@($p.Problems)[0].Message) 'first line only'
-    Assert-Equal '2026-11-04|2026-11-10|2026-11-23' ((@($p.FailureDays) | ForEach-Object { $_.ToString('yyyy-MM-dd') }) -join '|') 'days with a Windows failure, once each'
+    Assert-Equal '2026-11-04|2026-11-10' ((@($p.FailureDays) | ForEach-Object { $_.ToString('yyyy-MM-dd') }) -join '|') 'days with a Windows failure, once each'
     $long = Get-PcHealthFirstLine (('x' * 300) + "`r`nsecond line")
     Assert-Equal 200 $long.Length 'a long message is cut to 200 characters'
     Assert-Equal ([string][char]0x2026) $long.Substring(199) 'and says so'
@@ -226,7 +226,7 @@ Test-Case 'health: reliability records are sorted into kinds by source and id, n
     Assert-Equal 20 @($m.Problems).Count 'at most 20 listed'
     Assert-Equal 26 $m.Counts['appCrash'] 'all counted'
     Assert-Equal ([datetime]'2026-11-28T10:25:00') @($m.Problems)[0].Date 'newest first'
-    Assert-Equal 3 @($m.FailureDays).Count 'failure days kept though those problems fell off the list'
+    Assert-Equal 2 @($m.FailureDays).Count 'failure days kept though those problems fell off the list'
 }
 
 Test-Case 'health: start-up times are read by name from the event, oldest first; a standard user gets "needs administrator"' {
@@ -366,7 +366,7 @@ Test-Case 'health: facts become cards with plain facts, thresholds stated, nothi
     $by = @{}; foreach ($c in $cards) { $by[$c.Title] = $c }
     $h = $by['Battery: Healthy One']
     Assert-Equal '4% worn|good' ('{0}|{1}' -f $h.Badge, $h.BadgeKind) 'a healthy battery'
-    Assert-True ($h.Detail -like ('*Holds {0} Wh when full; it held {1} Wh when new.*' -f (48.2).ToString('N1'), (50.0).ToString('N1'))) "capacity in Wh: $($h.Detail)"
+    Assert-True ($h.Detail -like ('*Holds {0} Wh when full; rated for {1} Wh.*' -f (48.2).ToString('N1'), (50.0).ToString('N1'))) "capacity in Wh: $($h.Detail)"
     Assert-True ($h.Detail -like '*Charge cycles: 120*Charge now: 80%*80%*') 'cycles, charge and the 80% rule'
     Assert-True ($h.Detail -like '*open PitCrew as administrator*') 'the history needs administrator'
     $w = $by['Battery: Worn One']

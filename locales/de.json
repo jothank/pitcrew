@@ -634,7 +634,7 @@
   "gamemode.off.nothing": "Nichts zurückzusetzen.",
   "gamemode.off.invalid": "Die Spielmodus-Datei war nicht lesbar und wurde verworfen; deswegen wurde nichts geändert.",
   "gamemode.recovered": "Der Spielmodus war noch eingeschaltet (PitCrew wurde ohne Ausschalten geschlossen). Bereits zurückgesetzt:\n\n{0}",
-  "gamemode.recoverNeedsAdmin": "Der Spielmodus blieb beim letzten Mal eingeschaltet. Öffnen Sie PitCrew als Administrator, um den Energiesparplan zurückzusetzen.",
+  "gamemode.recoverNeedsAdmin": "Der Spielmodus blieb beim letzten Mal eingeschaltet. Öffnen Sie PitCrew als Administrator, um Energiesparplan und Suchindizierung zurückzusetzen.",
   "gamemode.chip": "Spielmodus an",
   "status.gameModeOn": "Spielmodus wird eingeschaltet...",
   "status.gameModeOff": "Spielmodus wird ausgeschaltet...",
@@ -697,7 +697,7 @@
   "health.battery.title": "Akku",
   "health.battery.titleNamed": "Akku: {0}",
   "health.battery.wear": "{0} % verschlissen",
-  "health.battery.capacity": "Fasst voll geladen {0} Wh; neu waren es {1} Wh.",
+  "health.battery.capacity": "Fasst voll geladen {0} Wh; Nennkapazität {1} Wh.",
   "health.battery.full": "Fasst voll geladen {0} Wh.",
   "health.battery.noDesign": "Der Akku meldet seine ursprüngliche Kapazität nicht, daher lässt sich der Verschleiß nicht berechnen.",
   "health.battery.cycles": "Ladezyklen: {0}",
@@ -755,5 +755,7 @@
   "health.chart.battery.tip": "{0}: {1} Wh von {2} Wh ({3} % verschlissen)",
   "health.chart.battery.tipPlain": "{0}: {1} Wh",
   "health.unit.seconds": "s",
-  "health.unit.wh": "Wh"
+  "health.unit.wh": "Wh",
+  "gamemode.planBusy": "Der Spielmodus hält den Energiesparplan. Schalten Sie zuerst den Spielmodus aus und ändern Sie dann den Plan.",
+  "msg.cancelBeforeClose": "Das Lesen des Laufwerks wird angehalten. Schließen Sie PitCrew gleich noch einmal."
 }

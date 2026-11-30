@@ -1512,6 +1512,11 @@ try {
         foreach ($x in $xamlParts + $themeStyles) {
             $literal = [regex]::Match($x, '"#[0-9A-Fa-f]{6,8}"')
             Assert-True (-not $literal.Success) "hard-coded color $($literal.Value)"
+            # Named colors too ("White"), except the two meant to stay the same in both themes: the
+            # white hover shine over buttons and the white frame that keeps the Pix QR code readable
+            $named = [regex]::Matches($x, '<[^<>]*\b(?:Background|Foreground|Fill|Stroke|BorderBrush)="(?!Transparent")[A-Za-z]+"[^<>]*>') |
+                Where-Object { $_.Value -notmatch 'x:Name="(Shine|PixQrFrame)"' } | Select-Object -First 1
+            Assert-True (-not $named) "named color: $($named.Value)"
             foreach ($k in $light.Keys) { Assert-True ($x -notmatch "StaticResource $k\}") "StaticResource $k" }
         }
     }

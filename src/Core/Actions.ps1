@@ -261,6 +261,8 @@ function Test-PcPowerPlanActionApplied($Action) { (Get-PcActivePowerScheme) -eq 
 
 function Invoke-PcPowerPlanAction($Action) {
     if (-not (Test-PcGuid $Action.guid) -or -not (Test-PcGuid $Action.source)) { throw 'Invalid power plan GUID in catalog' }
+    # Not while game mode holds the plan (src\Modules\GameMode.ps1)
+    Assert-PcGameModeKeepsPlan
     $guid = $Action.guid.ToLowerInvariant()
     $before = Get-PcActivePowerScheme
     $created = $false
@@ -282,6 +284,7 @@ $script:PcBalancedScheme = '381b4222-f694-41f0-9685-ff5bb260df2e'
 function Undo-PcPowerPlanAction($Action, $Record) {
     $old = [string]$Record.before.activeScheme
     if (-not (Test-PcGuid $old)) { throw "Journal has an invalid power plan: $old" }
+    Assert-PcGameModeKeepsPlan
     $schemes = @(Get-PcPowerSchemes)
     if ($schemes -notcontains $old.ToLowerInvariant()) {
         # The previous plan was deleted since; Balanced is the Windows default and always exists

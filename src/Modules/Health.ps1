@@ -139,7 +139,8 @@ function Get-PcBatteryHistory([bool]$IsAdmin) {
     # write opening the page makes; stats.json and journal.json are never touched.
     $needsAdmin = [pscustomobject]@{ Items = $null; NeedsAdmin = $true }
     if (-not $IsAdmin) { return $needsAdmin }
-    try { Assert-PcDataTrusted } catch { return $needsAdmin }
+    # An administrator whose data folder isn't safe gets no history (and isn't told to be one)
+    try { Assert-PcDataTrusted } catch { Write-PcLog "Battery history not read: $($_.Exception.Message)" 'Warn'; return [pscustomobject]@{ Items = $null; NeedsAdmin = $false } }
     $reports = Get-PcDataPath 'reports'
     $dir = Join-Path $reports ([guid]::NewGuid().ToString('N'))
     try {
@@ -152,6 +153,10 @@ function Get-PcBatteryHistory([bool]$IsAdmin) {
         [pscustomobject]@{ Items = @(ConvertFrom-PcBatteryReport ([IO.File]::ReadAllText($file))); NeedsAdmin = $false }
     } finally {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        # And the reports folder itself once it is empty, so nothing stays behind
+        if (-not @(Get-ChildItem -LiteralPath $reports -Force -ErrorAction SilentlyContinue).Count) {
+            Remove-Item -LiteralPath $reports -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -212,9 +217,12 @@ function Get-PcReliabilityKind($Record) {
             if (@(1033, 1034, 1035) -contains $id -and $strings.Count -gt 3 -and [string]$strings[3] -match '^\d+$' -and [string]$strings[3] -ne '0') { return 'other' }
         }
         'Windows Error Reporting' {
-            # The third value names the report: BlueScreen, LiveKernelEvent (hardware error), APPCRASH...
+            # The third value names the report: BlueScreen, LiveKernelEvent, APPCRASH... A live kernel
+            # event is a hardware error Windows recovered from (a graphics driver reset, say), not a
+            # failure of Windows
             $report = if ($strings.Count -gt 2) { [string]$strings[2] } else { '' }
-            if ($report -match '^(BlueScreen|LiveKernelEvent)$') { return 'windowsFailure' }
+            if ($report -eq 'BlueScreen') { return 'windowsFailure' }
+            if ($report -eq 'LiveKernelEvent') { return 'other' }
             # The report of a crash or hang already counted under Application Error or Application Hang
             if ($report -match '^(APPCRASH|BEX|BEX64|AppHang|MoAppCrash|MoAppHang)') { return $null }
             if ($report) { return 'other' }
@@ -241,15 +249,22 @@ function New-PcProblemCounts {
 function ConvertTo-PcProblems($Records, [datetime]$Now) {
     # Counts cover the whole 30 days; the list keeps the newest 20. FailureDays: the days with a
     # Windows failure, so the stability chart can mark them even when they fall off the list.
+    # One crash leaves several records (Kernel-Power 41, EventLog 6008, the bugcheck, its report): a
+    # Windows failure within 10 minutes of the previous one is the same incident and counts once.
     $from = Get-PcHealthSince $Now
     $counts = New-PcProblemCounts
     $all = New-Object System.Collections.Generic.List[object]
-    foreach ($r in @($Records)) {
-        if (-not $r -or -not $r.TimeGenerated) { continue }
+    $lastFailure = $null
+    foreach ($r in @($Records | Where-Object { $_ -and $_.TimeGenerated } | Sort-Object { [datetime]$_.TimeGenerated })) {
         $date = [datetime]$r.TimeGenerated
         if ($date -lt $from -or $date -gt $Now) { continue }
         $kind = Get-PcReliabilityKind $r
         if (-not $kind) { continue }
+        if ($kind -eq 'windowsFailure') {
+            $same = $lastFailure -and ($date - $lastFailure).TotalMinutes -le 10
+            $lastFailure = $date
+            if ($same) { continue }
+        }
         $counts[$kind]++
         $all.Add([pscustomobject]@{ Date = $date; Kind = $kind; Product = ([string]$r.ProductName).Trim(); Message = Get-PcHealthFirstLine ([string]$r.Message) })
     }

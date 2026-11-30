@@ -1,6 +1,6 @@
 ﻿# Game mode: for a gaming session, PitCrew switches to the High performance power plan, can pause
-# Windows Search indexing and close the apps the user picks. One click, or closing PitCrew, puts
-# the plan and the indexing back. Apps it closed are not opened again (they asked to save, like a
+# Windows Search indexing and close the apps the user picks. One click, closing PitCrew, or the end
+# of the Windows session (shut down, restart, sign out) puts the plan and the indexing back. Apps it closed are not opened again (they asked to save, like a
 # click on X; reopening them is the user's call).
 #
 # It is temporary, so it never touches the undo journal: what it changed goes to gamemode.json in
@@ -13,6 +13,9 @@
 
 # High performance, then Ultimate performance (only when it was added to the list of plans)
 $script:PcGameModePlans = @('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
+# Plans already made for performance, left as they are: those two plus the Ultimate copy that
+# PitCrew's own tweak creates (tweaks\performance.json)
+$script:PcGameModeFastPlans = $script:PcGameModePlans + @('6b1f3c0e-7a52-4c1d-9e0f-2d4b8a6c5e10')
 # The only service game mode may pause
 $script:PcGameModeServices = @('WSearch')
 
@@ -37,10 +40,12 @@ function Start-PcServiceNow([string]$Name) {
 }
 
 function Get-PcProcessStartTicks([int]$Id) {
-    # PID plus start time: a PID freed by a closed PitCrew can be reused by another program
+    # PID plus start time: a PID freed by a closed PitCrew can be reused by another program.
+    # $null: no such process; -1: it exists but its start time can't be read (an elevated PitCrew
+    # seen from a window without administrator rights)
     $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
     if (-not $p) { return $null }
-    try { return $p.StartTime.ToUniversalTime().Ticks } catch { return $null }
+    try { return $p.StartTime.ToUniversalTime().Ticks } catch { return [int64]-1 }
 }
 
 # --- The state file ---------------------------------------------------------------------------
@@ -72,15 +77,23 @@ function Get-PcGameModeState {
     $path = Get-PcGameModeFile
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     Assert-PcDataTrusted
+    # Like the journal: a file someone else could have written is never acted on
+    if (-not $Pc.RegistryRedirect -and -not (Test-PcPathTrusted $path)) {
+        Write-PcLog 'gamemode.json is not trusted; ignored' 'Warn'
+        return [pscustomobject]@{ Invalid = $true }
+    }
     $state = $null
     try { $state = ConvertTo-PcGameModeState (Read-PcJson $path) } catch { Write-PcLog "gamemode.json not read: $($_.Exception.Message)" 'Warn' }
     if (-not $state) { return [pscustomobject]@{ Invalid = $true } }
     return $state
 }
 
-function Save-PcGameModeState($State) {
+function Save-PcGameModeState($State, [switch]$New) {
+    # -New: only when no game mode file exists, checked under the same lock as the write, so two
+    # windows turning it on at the same moment can't both think it was off
     Use-PcJournalLock {
         $path = Join-Path (Get-PcDataPath '') 'gamemode.json'
+        if ($New -and (Test-Path -LiteralPath $path)) { throw (Get-PcText 'gamemode.alreadyOn') }
         $temp = "$path.tmp"
         $data = [ordered]@{
             version = 1; started = $State.Started.ToString('o'); ownerPid = $State.OwnerPid; ownerStart = $State.OwnerStart
@@ -97,10 +110,25 @@ function Remove-PcGameModeState {
 }
 
 function Test-PcGameModeOwnerAlive($State) {
-    # Another PitCrew window that turned it on is still open: that one puts things back
+    # The PitCrew window that turned it on is still open: that one puts things back. A process whose
+    # start time can't be read counts as alive: better to leave it than to undo a session in use.
     if (-not $State -or $State.OwnerPid -le 0) { return $false }
     $ticks = Get-PcProcessStartTicks $State.OwnerPid
-    return $null -ne $ticks -and $ticks -eq $State.OwnerStart
+    return $null -ne $ticks -and ($ticks -eq $State.OwnerStart -or $ticks -eq -1)
+}
+
+function Test-PcGameModeOwnedHere($State) {
+    # Read from the file, not remembered by the window: a job that failed halfway or another window
+    # that turned it off and on again can't make this window undo something that isn't its own
+    if (-not $State -or $State.Invalid -or $State.OwnerPid -ne $PID) { return $false }
+    return $State.OwnerStart -eq (Get-PcProcessStartTicks $PID)
+}
+
+function Assert-PcGameModeKeepsPlan {
+    # A power plan tweak applied or undone while game mode holds the plan would record game mode's
+    # plan as "before", and turning game mode off would then undo the tweak
+    $state = Get-PcGameModeState
+    if ($state -and -not $state.Invalid -and $state.Plan) { throw (Get-PcText 'gamemode.planBusy') }
 }
 
 # --- What can be done on this PC ----------------------------------------------------------------
@@ -119,6 +147,8 @@ function Get-PcGameModeOptions {
     [pscustomobject]@{
         Plan        = Get-PcGameModePlan $schemes
         CurrentPlan = $current
+        # Already on a plan made for performance: nothing to switch
+        PlanIsFast  = $script:PcGameModeFastPlans -contains $current
         Indexing    = Get-PcServiceRunning 'WSearch'
         Apps        = $apps
     }
@@ -128,7 +158,10 @@ function Get-PcGameModeOptions {
 
 function Start-PcGameMode {
     param([bool]$Power, [bool]$PauseIndexing, [string[]]$CloseKeys = @(), $Sync)
-    if (Get-PcGameModeState) { throw (Get-PcText 'gamemode.alreadyOn') }
+    $existing = Get-PcGameModeState
+    if ($existing -and -not $existing.Invalid) { throw (Get-PcText 'gamemode.alreadyOn') }
+    # A file that can't be used says nothing that could be put back: dropped before starting over
+    if ($existing) { Remove-PcGameModeState }
     $state = [pscustomobject]@{
         Started = Get-Date; OwnerPid = $PID; OwnerStart = [int64](Get-PcProcessStartTicks $PID)
         PreviousPlan = ''; Plan = ''; Services = @(); ClosedApps = @()
@@ -136,14 +169,17 @@ function Start-PcGameMode {
     if ($Power) {
         $target = Get-PcGameModePlan @(Get-PcPowerSchemes)
         $current = Get-PcActivePowerScheme
-        if ($target -and $current -ne $target) { $state.PreviousPlan = $current; $state.Plan = $target }
+        # A plan already made for performance (Ultimate included) is left alone
+        if ($target -and $script:PcGameModeFastPlans -notcontains $current) { $state.PreviousPlan = $current; $state.Plan = $target }
     }
     if ($PauseIndexing -and (Get-PcServiceRunning 'WSearch') -eq $true) { $state.Services = @('WSearch') }
     $result = [pscustomobject]@{ Plan = $state.Plan; PreviousPlan = $state.PreviousPlan; Services = @(); Closed = 0; Failed = @(); Changed = $false }
 
     if ($state.Plan -or $state.Services.Count -gt 0) {
-        # Recorded before anything changes: if PitCrew stops halfway, the next start puts it back
-        Save-PcGameModeState $state
+        # Recorded before anything changes: if PitCrew stops halfway, the next start puts it back.
+        # If a later step throws, this record (what was about to change) stays, and putting back
+        # only touches what is still as game mode would have left it.
+        Save-PcGameModeState $state -New
         if ($state.Plan) {
             try { Set-PcActivePowerScheme $state.Plan }
             catch {
@@ -158,14 +194,17 @@ function Start-PcGameMode {
         }
         $state.Services = $stopped
         $result.Services = $stopped
+        $result.Changed = [bool]($state.Plan -or $state.Services.Count -gt 0)
+        # What really changed; nothing to put back means game mode isn't on at all (and only this
+        # call's own file is removed)
+        try { if ($result.Changed) { Save-PcGameModeState $state } else { Remove-PcGameModeState } }
+        catch { Write-PcLog "Game mode: state not updated, the first record stays: $($_.Exception.Message)" 'Warn' }
     }
     if (@($CloseKeys).Count -gt 0) {
         if ($Sync) { $Sync.Status = Get-PcText 'status.closingApps' }
-        $result.Closed = [int](Close-PcProcessWindows -Keys $CloseKeys)
+        try { $result.Closed = [int](Close-PcProcessWindows -Keys $CloseKeys) }
+        catch { Write-PcLog "Game mode: apps not closed: $($_.Exception.Message)" 'Warn'; $result.Failed += 'apps' }
     }
-    $result.Changed = [bool]($state.Plan -or $state.Services.Count -gt 0)
-    # What really changed; nothing to put back means game mode isn't on at all
-    if ($result.Changed) { Save-PcGameModeState $state } else { Remove-PcGameModeState }
     Write-PcLog ("Game mode on: plan {0} (was {1}), paused {2}, closed {3}" -f $state.Plan, $state.PreviousPlan, ($state.Services -join ','), $result.Closed)
     return $result
 }
@@ -205,8 +244,9 @@ function Stop-PcGameMode {
 }
 
 function Get-PcGameModeReportText($Report, [hashtable]$PlanNames = @{}) {
-    # One line per part, for the message shown after turning it off
-    if (-not $Report) { return '' }
+    # One line per part, for the message shown after turning it off. No report: it was already off
+    # (another PitCrew window turned it off)
+    if (-not $Report) { return Get-PcText 'gamemode.off.nothing' }
     if ($Report.Invalid) { return Get-PcText 'gamemode.off.invalid' }
     $lines = @()
     if ($Report.Plan) {

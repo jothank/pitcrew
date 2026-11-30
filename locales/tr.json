@@ -634,7 +634,7 @@
   "gamemode.off.nothing": "Geri getirilecek bir şey yok.",
   "gamemode.off.invalid": "Oyun modu dosyası okunamadı ve atıldı; bu yüzden hiçbir şey değiştirilmedi.",
   "gamemode.recovered": "Oyun modu açık kalmıştı (PitCrew kapatmadan kapandı). Geri getirildi:\n\n{0}",
-  "gamemode.recoverNeedsAdmin": "Oyun modu geçen sefer açık kaldı. Güç planını geri getirmek için PitCrew'u yönetici olarak açın.",
+  "gamemode.recoverNeedsAdmin": "Oyun modu geçen sefer açık kaldı. Güç planını ve arama dizinlemesini geri getirmek için PitCrew'u yönetici olarak açın.",
   "gamemode.chip": "Oyun modu açık",
   "status.gameModeOn": "Oyun modu açılıyor...",
   "status.gameModeOff": "Oyun modu kapatılıyor...",
@@ -697,7 +697,7 @@
   "health.battery.title": "Pil",
   "health.battery.titleNamed": "Pil: {0}",
   "health.battery.wear": "Yıpranma %{0}",
-  "health.battery.capacity": "Tam doluyken {0} Wh tutuyor; yeniyken {1} Wh tutuyordu.",
+  "health.battery.capacity": "Tam doluyken {0} Wh tutuyor; anma kapasitesi {1} Wh.",
   "health.battery.full": "Tam doluyken {0} Wh tutuyor.",
   "health.battery.noDesign": "Pil, yeniyken sahip olduğu kapasiteyi bildirmiyor; bu yüzden yıpranması hesaplanamıyor.",
   "health.battery.cycles": "Şarj döngüsü: {0}",
@@ -755,5 +755,7 @@
   "health.chart.battery.tip": "{0}: {1} Wh (yeniyken {2} Wh, yıpranma %{3})",
   "health.chart.battery.tipPlain": "{0}: {1} Wh",
   "health.unit.seconds": "sn",
-  "health.unit.wh": "Wh"
+  "health.unit.wh": "Wh",
+  "gamemode.planBusy": "Oyun modu güç planını tutuyor. Önce oyun modunu kapatın, sonra planı değiştirin.",
+  "msg.cancelBeforeClose": "Disk okuması durduruluyor. Birazdan PitCrew'u yeniden kapatın."
 }

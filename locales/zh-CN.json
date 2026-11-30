@@ -634,7 +634,7 @@
   "gamemode.off.nothing": "没有需要恢复的内容。",
   "gamemode.off.invalid": "无法读取游戏模式文件，已将其丢弃；没有因此更改任何内容。",
   "gamemode.recovered": "游戏模式仍处于开启状态（PitCrew 关闭时没有关闭它）。已恢复：\n\n{0}",
-  "gamemode.recoverNeedsAdmin": "上次游戏模式没有关闭。请以管理员身份打开 PitCrew 以恢复电源计划。",
+  "gamemode.recoverNeedsAdmin": "上次游戏模式没有关闭。请以管理员身份打开 PitCrew，以恢复电源计划和搜索索引。",
   "gamemode.chip": "游戏模式已开启",
   "status.gameModeOn": "正在开启游戏模式...",
   "status.gameModeOff": "正在关闭游戏模式...",
@@ -697,7 +697,7 @@
   "health.battery.title": "电池",
   "health.battery.titleNamed": "电池：{0}",
   "health.battery.wear": "已损耗 {0}%",
-  "health.battery.capacity": "充满时可容纳 {0} Wh；全新时为 {1} Wh。",
+  "health.battery.capacity": "充满时可容纳 {0} Wh；额定容量为 {1} Wh。",
   "health.battery.full": "充满时可容纳 {0} Wh。",
   "health.battery.noDesign": "电池没有报告其出厂容量，因此无法计算损耗。",
   "health.battery.cycles": "充电循环次数：{0}",
@@ -755,5 +755,7 @@
   "health.chart.battery.tip": "{0}：{1} Wh，全新时 {2} Wh（已损耗 {3}%）",
   "health.chart.battery.tipPlain": "{0}：{1} Wh",
   "health.unit.seconds": "秒",
-  "health.unit.wh": "Wh"
+  "health.unit.wh": "Wh",
+  "gamemode.planBusy": "游戏模式正在使用电源计划。请先关闭游戏模式，再更改电源计划。",
+  "msg.cancelBeforeClose": "正在停止读取磁盘。请稍后再次关闭 PitCrew。"
 }

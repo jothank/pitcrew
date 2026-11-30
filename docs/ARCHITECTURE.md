@@ -435,8 +435,14 @@ the PitCrew that did it. The file is written (temp file + `File.Replace`, under 
 removed and game mode stays off. Reading it keeps only known plan GUIDs and services, and a file
 that can't be read is discarded without acting on it.
 
-Turning it off (the button, closing the window, or the next start after a crash or restart, when
-the PitCrew that turned it on is gone) puts back only what is still as game mode left it: the old
+Turning it off (the button, closing the window, the end of the Windows session, or the next start
+after a crash, when the PitCrew that turned it on is gone) puts back only what is still as game
+mode left it. Shutting down or signing out never raises the window's `Closing`, so the window hooks
+`WM_ENDSESSION`; with Fast Startup a stopped service would otherwise outlive the shutdown. Only the
+window whose PID and start time are in the file puts it back, read from the file each time. While
+the file holds a plan, the power plan tweaks refuse to apply or undo (`Assert-PcGameModeKeepsPlan`):
+they would record game mode's plan as "before". A plan already made for performance (High,
+Ultimate, or PitCrew's own Ultimate copy) is left as it is. Putting back restores: the old
 plan if the plan in use is still the one it set and the old one still exists, and Search if it is
 still stopped and not disabled since. A change the user made meanwhile stays. The file is removed
 even when a part fails, so a later start never undoes something the user set since. Apps it closed
