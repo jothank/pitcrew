@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "O PitCrew está rodando em outra conta, diferente da que entrou no Windows; abra pela conta que vai usar o PC.",
   "schedule.blocked.untrustedData": "A pasta de dados do PitCrew não está protegida, então a limpeza semanal não pode ser agendada.",
   "startup.extensionOn": "Ligada no navegador",
-  "startup.extensionOff": "Desligada no navegador"
+  "startup.extensionOff": "Desligada no navegador",
+  "wu.downloading": "Baixando {0} atualização(ões) do Windows...",
+  "wu.installing": "Instalando {0} atualização(ões) do Windows... Pode demorar."
 }

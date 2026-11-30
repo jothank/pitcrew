@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "PitCrew, oturum açan hesaptan farklı bir hesapla çalışıyor; bilgisayarı kullanacak hesaptan açın.",
   "schedule.blocked.untrustedData": "PitCrew'in veri klasörü korunmuyor, bu yüzden haftalık temizlik zamanlanamaz.",
   "startup.extensionOn": "Tarayıcıda açık",
-  "startup.extensionOff": "Tarayıcıda kapalı"
+  "startup.extensionOff": "Tarayıcıda kapalı",
+  "wu.downloading": "{0} Windows güncellemesi indiriliyor...",
+  "wu.installing": "{0} Windows güncellemesi yükleniyor... Bu biraz sürebilir."
 }

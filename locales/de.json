@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "PitCrew läuft unter einem anderen Konto als dem angemeldeten; öffnen Sie es über das Konto, das den PC nutzt.",
   "schedule.blocked.untrustedData": "Der Datenordner von PitCrew ist nicht geschützt, daher kann die wöchentliche Bereinigung nicht geplant werden.",
   "startup.extensionOn": "Im Browser aktiv",
-  "startup.extensionOff": "Im Browser deaktiviert"
+  "startup.extensionOff": "Im Browser deaktiviert",
+  "wu.downloading": "{0} Windows-Update(s) werden heruntergeladen...",
+  "wu.installing": "{0} Windows-Update(s) werden installiert... Das kann dauern."
 }

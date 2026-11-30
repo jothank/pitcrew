@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "PitCrew запущен под другой учётной записью, не той, что вошла в Windows; откройте его из учётной записи, которая пользуется ПК.",
   "schedule.blocked.untrustedData": "Папка данных PitCrew не защищена, поэтому еженедельную очистку нельзя запланировать.",
   "startup.extensionOn": "Включено в браузере",
-  "startup.extensionOff": "Отключено в браузере"
+  "startup.extensionOff": "Отключено в браузере",
+  "wu.downloading": "Скачивание обновлений Windows: {0}...",
+  "wu.installing": "Установка обновлений Windows: {0}... Это может занять время."
 }

@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "PitCrew tourne sous un autre compte que celui connecté ; ouvrez-le depuis le compte qui utilisera le PC.",
   "schedule.blocked.untrustedData": "Le dossier de données de PitCrew n'est pas protégé, le nettoyage hebdomadaire ne peut donc pas être planifié.",
   "startup.extensionOn": "Activée dans le navigateur",
-  "startup.extensionOff": "Désactivée dans le navigateur"
+  "startup.extensionOff": "Désactivée dans le navigateur",
+  "wu.downloading": "Téléchargement de {0} mise(s) à jour Windows...",
+  "wu.installing": "Installation de {0} mise(s) à jour Windows... Cela peut prendre un moment."
 }

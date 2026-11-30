@@ -22,6 +22,7 @@ $script:PcSourceFiles = @(
     'Modules\Analysis.ps1'
     'Modules\Updates.ps1'
     'Modules\Kits.ps1'
+    'Modules\WindowsUpdate.ps1'
     'Modules\Security.ps1'
     'Modules\DiskSpace.ps1'
     'Modules\Health.ps1'

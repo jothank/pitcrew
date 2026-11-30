@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "PitCrew is running under a different account from the one signed in; open it from the account that will use the PC.",
   "schedule.blocked.untrustedData": "PitCrew's data folder isn't protected, so the weekly cleanup can't be scheduled.",
   "startup.extensionOn": "On in the browser",
-  "startup.extensionOff": "Off in the browser"
+  "startup.extensionOff": "Off in the browser",
+  "wu.downloading": "Downloading {0} Windows update(s)...",
+  "wu.installing": "Installing {0} Windows update(s)... This can take a while."
 }

@@ -926,5 +926,7 @@
   "schedule.blocked.otherUser": "PitCrew 运行在与当前登录账户不同的账户下；请从将使用这台电脑的账户打开它。",
   "schedule.blocked.untrustedData": "PitCrew 的数据文件夹未受保护，因此无法计划每周清理。",
   "startup.extensionOn": "已在浏览器中启用",
-  "startup.extensionOff": "已在浏览器中停用"
+  "startup.extensionOff": "已在浏览器中停用",
+  "wu.downloading": "正在下载 {0} 个 Windows 更新...",
+  "wu.installing": "正在安装 {0} 个 Windows 更新...可能需要一些时间。"
 }
