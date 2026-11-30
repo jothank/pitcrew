@@ -265,9 +265,9 @@ function ConvertTo-PcSecurityCards($Facts, [datetime]$Now = (Get-Date)) {
         }
         if ($defenderOn) { $badge = $on; $kind = 'good' }
         elseif ($products.Count -gt 0) { $badge = Get-PcText 'security.av.registered'; $kind = 'neutral' }
-        # Neither Windows Security nor Defender answered: unknown, not "off" (another product may
-        # well be protecting the PC)
-        elseif (-not $av.ProductsRead -and -not $av.Defender) { $badge = $unknown; $kind = 'neutral' }
+        # Windows Security couldn't be asked and Defender isn't on: unknown, not "off". Defender is
+        # off on purpose when another antivirus protects the PC, and only Windows Security knows it.
+        elseif (-not $av.ProductsRead) { $badge = $unknown; $kind = 'neutral' }
         else { $badge = $off; $kind = 'warn' }
         New-PcSecurityCard $protection (Get-PcText 'security.av.title') ($lines -join "`n") $badge $kind
     } else { New-PcSecurityCard $protection (Get-PcText 'security.av.title') '' $unknown }

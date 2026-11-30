@@ -471,6 +471,7 @@
   "button.updatePrograms": "Update ticked",
   "updates.searchHint": "Click Search for updates to see which programs have a newer version. Nothing comes ticked: you choose what to update.",
   "updates.none": "Every program winget knows is on its newest version.",
+  "updates.nonePinned": "Nothing to update here. Programs pinned in winget stay as you set them.",
   "updates.incomplete": "Part of winget's list couldn't be read. To see all of it, run winget upgrade in Terminal.",
   "updates.found": "Programs with a newer version: {0}.",
   "updates.versions": "Installed: {0}  →  available: {1}",

@@ -65,9 +65,12 @@ function Get-PcWingetPath {
     # winget from the installed App Installer package, under Program Files\WindowsApps where only
     # Windows can write, signed by Microsoft. Never the winget.exe found on PATH: that alias lives in
     # the user's own folder, and PitCrew runs it as administrator.
-    $pkg = Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
+    $pkg = Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction SilentlyContinue |
+        Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1
     if (-not $pkg -or -not $pkg.InstallLocation) { throw (Get-PcText 'updates.noWinget') }
-    $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WindowsApps'
+    # The 64-bit Program Files even if a 32-bit host started PitCrew
+    $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { [Environment]::GetFolderPath('ProgramFiles') }
+    $root = Join-Path $programFiles 'WindowsApps'
     $exe = Join-Path $pkg.InstallLocation 'winget.exe'
     if (-not $exe.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw (Get-PcText 'updates.noWinget')
@@ -166,8 +169,8 @@ function ConvertFrom-PcWingetTable([string]$Text) {
     if ($sep -lt 0) { return $null }
     # A table introduced by a sentence ("The following packages ... require explicit targeting:")
     # is the one winget leaves out of upgrades on purpose (pinned, or marked to need an explicit
-    # request). When it is the only table, there is nothing to offer.
-    if ($sep -ge 2 -and $lines[$sep - 2].Trim() -match '[:：]$') { return $null }
+    # request). When it is the only table, there is nothing to offer, and the page says why.
+    if ($sep -ge 2 -and $lines[$sep - 2].Trim() -match '[:：]$') { return [pscustomobject]@{ Rows = @(); Complete = $true; PinnedOnly = $true } }
 
     $header = ConvertTo-PcCells $lines[$sep - 1]
     # Column candidates: where a word of the header starts
@@ -181,31 +184,35 @@ function ConvertFrom-PcWingetTable([string]$Text) {
         param($Cells)
         @($starts | Where-Object { $_ -eq 0 -or ((Test-PcCellBlank $Cells ($_ - 1)) -and -not (Test-PcCellBlank $Cells $_)) })
     }
-    # The rows: each with values starting under at least four column titles. The table ends at the
-    # first line that doesn't line up once rows have started (the footer, "19 upgrades available.")
-    # or at a blank line. A line before the first row that doesn't line up is a row this reader
-    # couldn't measure (an emoji in a name, say): counted, so the list is reported as incomplete.
-    $rows = New-Object System.Collections.Generic.List[object]
-    $hits = New-Object System.Collections.Generic.List[object]
-    $skipped = 0
-    $footer = ''
+    # The block under the titles, up to the first blank line, each line marked by whether it lines
+    # up: values starting under at least four column titles. Lines that line up are the rows. A line
+    # that doesn't, before the last row, is a row this reader couldn't measure (an emoji in a name,
+    # say): counted, so the list is reported as incomplete, and the rows after it are still read.
+    # The first one after the last row is the footer ("19 upgrades available.").
+    $block = New-Object System.Collections.Generic.List[object]
     for ($i = $sep + 1; $i -lt $lines.Count; $i++) {
         if (-not $lines[$i].Trim()) { break }
         $cells = ConvertTo-PcCells $lines[$i]
         $found = @(& $startsIn $cells)
-        if ($found.Count -lt 4) {
-            if ($rows.Count -gt 0) { $footer = $lines[$i]; break }
-            $skipped++
-            continue
-        }
-        $rows.Add($cells)
-        $hits.Add($found)
+        $block.Add([pscustomobject]@{ Line = $lines[$i]; Cells = $cells; Found = $found; Aligned = $found.Count -ge 4 })
+    }
+    $last = -1
+    for ($k = 0; $k -lt $block.Count; $k++) { if ($block[$k].Aligned) { $last = $k } }
+    $rows = New-Object System.Collections.Generic.List[object]
+    $hits = New-Object System.Collections.Generic.List[object]
+    $skipped = 0
+    $footer = ''
+    for ($k = 0; $k -lt $block.Count; $k++) {
+        if ($block[$k].Aligned) { $rows.Add($block[$k].Cells); $hits.Add($block[$k].Found) }
+        elseif ($k -lt $last) { $skipped++ }
+        elseif (-not $footer) { $footer = $block[$k].Line }
     }
     # The footer gives the count in every language ("19 upgrades available.", "19 atualizações...")
     $expected = $null
     $m = [regex]::Match($footer, '\d+')
     if ($m.Success) { $expected = [int]$m.Value }
-    if ($rows.Count -eq 0) { return [pscustomobject]@{ Rows = @(); Complete = ($skipped -eq 0) } }
+    # No row lines up at all, but the block had lines: none of them could be read
+    if ($rows.Count -eq 0) { return [pscustomobject]@{ Rows = @(); Complete = ($block.Count -eq 0); PinnedOnly = $false } }
 
     # A real column starts under a title in every row. A title of two words ("Versão disponível")
     # gives a candidate that some row doesn't line up with, and it is dropped.
@@ -229,7 +236,7 @@ function ConvertFrom-PcWingetTable([string]$Text) {
                 Truncated = ($id.EndsWith([string][char]0x2026) -or -not (Test-PcWingetId $id))
             }
         })
-    [pscustomobject]@{ Rows = $parsed; Complete = ($skipped -eq 0 -and ($null -eq $expected -or $expected -eq $parsed.Count)) }
+    [pscustomobject]@{ Rows = $parsed; Complete = ($skipped -eq 0 -and ($null -eq $expected -or $expected -eq $parsed.Count)); PinnedOnly = $false }
 }
 
 # --- What can be updated, and updating it ---------------------------------------------------------
@@ -247,7 +254,7 @@ function Get-PcProgramUpdates {
     if ($null -eq $table) {
         # No table: nothing to update, or winget stopped with a message worth showing
         if (@('updated', 'upToDate', 'notFound', 'notApplicable') -contains (Get-PcWingetResult $r.ExitCode)) {
-            return [pscustomobject]@{ Updates = @(); Complete = $true }
+            return [pscustomobject]@{ Updates = @(); Complete = $true; PinnedOnly = $false }
         }
         throw ('winget (0x{0:X8}): {1}' -f $r.ExitCode, (Get-PcWingetTail $r.Output))
     }
@@ -256,7 +263,7 @@ function Get-PcProgramUpdates {
     $updates = @(@($table.Rows) | Where-Object { $_.Id } | Sort-Object { $_.Name.ToLowerInvariant() } | Where-Object {
             if ($seen.ContainsKey($_.Id)) { $false } else { $seen[$_.Id] = $true; $true }
         })
-    [pscustomobject]@{ Updates = $updates; Complete = [bool]$table.Complete }
+    [pscustomobject]@{ Updates = $updates; Complete = [bool]$table.Complete; PinnedOnly = [bool]$table.PinnedOnly }
 }
 
 function Update-PcPrograms {

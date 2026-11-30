@@ -309,9 +309,10 @@ Chinese program name doesn't shift the columns after it. The table ends at the f
 the footer ("19 upgrades available.") doesn't line up under four titles and is left out, and so is
 the second table of packages that need explicit targeting; when that table is the only one (pinned
 packages, introduced by a sentence ending in a colon), nothing is offered, so a pin is never
-overridden. A line before the first row that doesn't line up (a name with an emoji this reader
-measures differently from winget) is counted, and so is a footer count that doesn't match: either
-way the page says part of the list couldn't be read, never "nothing to update". winget's output is
+overridden, and the page says pinned programs are left as they are. A line among the rows that
+doesn't line up (a name with an emoji this reader measures differently from winget) is counted and
+the rows after it are still read; a footer count that doesn't match is counted too. Either way the
+page says part of the list couldn't be read, never "nothing to update". winget's output is
 read as UTF-8 whatever the console code page. An id winget cut short with an ellipsis, or with
 characters an id can't have, is shown but can't be ticked, and never reaches a command line; the
 command line itself only accepts words, ids and options, so nothing needing quotes gets there.

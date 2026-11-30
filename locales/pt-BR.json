@@ -471,6 +471,7 @@
   "button.updatePrograms": "Atualizar marcados",
   "updates.searchHint": "Clique em Procurar atualizações para ver quais programas têm versão nova. Nada vem marcado: você escolhe o que atualizar.",
   "updates.none": "Todos os programas que o winget conhece estão na versão mais nova.",
+  "updates.nonePinned": "Nada a atualizar por aqui. Os programas fixados no winget (pin) ficam como você deixou.",
   "updates.incomplete": "Parte da lista do winget não pôde ser lida. Para ver tudo, rode winget upgrade no Terminal.",
   "updates.found": "Programas com versão nova: {0}.",
   "updates.versions": "Instalada: {0}  →  disponível: {1}",

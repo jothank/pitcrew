@@ -471,6 +471,7 @@
   "button.updatePrograms": "Angehakte aktualisieren",
   "updates.searchHint": "Klicken Sie auf Nach Updates suchen, um zu sehen, welche Programme eine neuere Version haben. Nichts ist vorab angehakt: Sie wählen, was aktualisiert wird.",
   "updates.none": "Alle Programme, die winget kennt, sind auf dem neuesten Stand.",
+  "updates.nonePinned": "Hier gibt es nichts zu aktualisieren. In winget angeheftete Programme (Pin) bleiben, wie Sie sie eingestellt haben.",
   "updates.incomplete": "Ein Teil der Liste von winget konnte nicht gelesen werden. Um alles zu sehen, führen Sie winget upgrade im Terminal aus.",
   "updates.found": "Programme mit neuerer Version: {0}.",
   "updates.versions": "Installiert: {0}  →  verfügbar: {1}",

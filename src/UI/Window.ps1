@@ -1643,7 +1643,8 @@ function Invoke-PcSearchUpdates {
         # Part of winget's list couldn't be read: said so, never taken for "nothing to update"
         Set-PcPageInfo $(if ($res.Complete) { '' } else { Get-PcText 'updates.incomplete' })
         # Nothing comes ticked: each update is the user's choice
-        Set-PcItems @(foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }) $(if ($res.Complete) { 'updates.none' } else { 'updates.incomplete' })
+        $emptyKey = if (-not $res.Complete) { 'updates.incomplete' } elseif ($res.PinnedOnly) { 'updates.nonePinned' } else { 'updates.none' }
+        Set-PcItems @(foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }) $emptyKey
         if ($updates.Count -gt 0) { $Ui.StatusText.Text = Get-PcText 'updates.found' -FormatArgs $updates.Count }
     }
 }

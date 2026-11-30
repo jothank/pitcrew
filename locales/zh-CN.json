@@ -471,6 +471,7 @@
   "button.updatePrograms": "更新已勾选项",
   "updates.searchHint": "点击“搜索更新”查看哪些程序有新版本。不会预先勾选任何项：由你选择要更新什么。",
   "updates.none": "winget 所知的所有程序都已是最新版本。",
+  "updates.nonePinned": "这里没有需要更新的内容。在 winget 中固定（pin）的程序会保持你设置的样子。",
   "updates.incomplete": "无法读取 winget 列表的一部分。要查看全部，请在终端中运行 winget upgrade。",
   "updates.found": "有新版本的程序：{0}。",
   "updates.versions": "已安装：{0}  →  可用：{1}",

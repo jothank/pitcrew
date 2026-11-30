@@ -471,6 +471,7 @@
   "button.updatePrograms": "İşaretlileri güncelle",
   "updates.searchHint": "Hangi programların daha yeni sürümü olduğunu görmek için Güncellemeleri ara'ya tıklayın. Hiçbir şey işaretli gelmez: neyin güncelleneceğini siz seçersiniz.",
   "updates.none": "winget'in bildiği tüm programlar en yeni sürümde.",
+  "updates.nonePinned": "Burada güncellenecek bir şey yok. winget'te sabitlenen (pin) programlar sizin bıraktığınız gibi kalır.",
   "updates.incomplete": "winget listesinin bir kısmı okunamadı. Tamamını görmek için Terminal'de winget upgrade çalıştırın.",
   "updates.found": "Yeni sürümü olan programlar: {0}.",
   "updates.versions": "Yüklü: {0}  →  mevcut: {1}",

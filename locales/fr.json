@@ -471,6 +471,7 @@
   "button.updatePrograms": "Mettre à jour la sélection",
   "updates.searchHint": "Cliquez sur Rechercher des mises à jour pour voir quels programmes ont une version plus récente. Rien n'est coché : vous choisissez quoi mettre à jour.",
   "updates.none": "Tous les programmes connus de winget sont dans leur version la plus récente.",
+  "updates.nonePinned": "Rien à mettre à jour ici. Les programmes épinglés dans winget (pin) restent comme vous les avez laissés.",
   "updates.incomplete": "Une partie de la liste de winget n'a pas pu être lue. Pour tout voir, lancez winget upgrade dans le Terminal.",
   "updates.found": "Programmes avec une version plus récente : {0}.",
   "updates.versions": "Installée : {0}  →  disponible : {1}",

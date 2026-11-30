@@ -1267,7 +1267,8 @@ try {
             'Name    Id               Version Available Source'
             '--------------------------------------------------'
             'Node.js OpenJS.NodeJS.22 22.1    24.2      winget') -join "`n"
-        Assert-Equal $null (ConvertFrom-PcWingetTable $explicit) 'a pinned package is never offered'
+        $pinned = ConvertFrom-PcWingetTable $explicit
+        Assert-Equal '0|True' ('{0}|{1}' -f @($pinned.Rows).Count, $pinned.PinnedOnly) 'a pinned package is never offered, and the page says why'
         # A row this reader can't measure (an emoji winget counts as two cells) is not lost quietly
         $emoji = @(
             'Name        Id          Version Available'
@@ -1277,6 +1278,17 @@ try {
             '2 upgrades available.') -join "`n"
         $e = ConvertFrom-PcWingetTable $emoji
         Assert-Equal 'Git.Git|False' ('{0}|{1}' -f ((@($e.Rows) | ForEach-Object Id) -join ','), $e.Complete) 'incomplete, not "the rest is up to date"'
+        # The same in the middle of the table: the rows after it are still read
+        $middle = @(
+            'Name        Id          Version Available'
+            '------------------------------------------'
+            'Alpha       Alpha.App   1.0     1.1'
+            ('Party {0}   Fun.Party   1.0     2.0' -f [string][char]0x2705)
+            'Git         Git.Git     2.54.0  2.56.1'
+            'Zed         Zed.Zed     0.1     0.2'
+            '4 upgrades available.') -join "`n"
+        $m = ConvertFrom-PcWingetTable $middle
+        Assert-Equal 'Alpha.App,Git.Git,Zed.Zed|False' ('{0}|{1}' -f ((@($m.Rows) | ForEach-Object Id) -join ','), $m.Complete) 'rows after an unreadable one are kept, and the list is marked incomplete'
     }
 
     Test-Case 'updates: only valid ids reach winget, winget itself goes last, and every code is explained' {
@@ -1387,10 +1399,17 @@ try {
         Assert-True ($by['Programs waiting for network connections'].Detail -like 'svchost (RpcSs): 135*Only accept connections from this PC: 1*TCP*') "ports: $($by['Programs waiting for network connections'].Detail)"
         Assert-True (@($cards | Where-Object { $_.Badge -match '\d+\s*/\s*\d+|score' }).Count -eq 0) 'no score anywhere'
         Assert-Equal 'yesterday' (Format-PcAgo ([datetime]'2026-11-28T09:00') $now) 'one day has its own word'
-        # Nothing answered about antivirus: unknown, not "off"
-        $facts.Antivirus = [pscustomobject]@{ Products = @(); ProductsRead = $false; Defender = $null }
-        $by2 = @{}; foreach ($c in @(ConvertTo-PcSecurityCards $facts $now)) { $by2[$c.Title] = $c }
-        Assert-Equal "Couldn't read" $by2['Antivirus'].Badge 'unreadable antivirus'
+        # Nothing answered about antivirus: unknown, not "off". Nor when only Defender answered,
+        # switched off: that is how it looks when another antivirus protects the PC.
+        foreach ($defender in @($null, [pscustomobject]@{ RealTime = $false; Mode = 'Normal'; SignatureAge = 3 })) {
+            $facts.Antivirus = [pscustomobject]@{ Products = @(); ProductsRead = $false; Defender = $defender }
+            $by2 = @{}; foreach ($c in @(ConvertTo-PcSecurityCards $facts $now)) { $by2[$c.Title] = $c }
+            Assert-Equal "Couldn't read" $by2['Antivirus'].Badge 'unreadable antivirus'
+        }
+        # Windows Security answered with no product and Defender is off: that really is off
+        $facts.Antivirus = [pscustomobject]@{ Products = @(); ProductsRead = $true; Defender = [pscustomobject]@{ RealTime = $false; Mode = 'Normal'; SignatureAge = 3 } }
+        $by3 = @{}; foreach ($c in @(ConvertTo-PcSecurityCards $facts $now)) { $by3[$c.Title] = $c }
+        Assert-Equal 'Off|warn' ('{0}|{1}' -f $by3['Antivirus'].Badge, $by3['Antivirus'].BadgeKind) 'known to be off'
     }
 
     Test-Case 'the Pix code follows the Banco Central format and the QR picture is up to date' {
