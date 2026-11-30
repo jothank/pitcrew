@@ -20,15 +20,17 @@ function Get-PcCapabilityAppName([string]$KeyName, [bool]$Packaged) {
     # Desktop programs are stored as their path with # for \
     $path = $KeyName -replace '#', '\'
     try {
-        if (Test-Path -LiteralPath $path -PathType Leaf) {
+        # Only a local drive path is opened to read its description: a \\server\share path would
+        # reach the network just by opening the page
+        if ($path -match '^[A-Za-z]:\\' -and (Test-Path -LiteralPath $path -PathType Leaf)) {
             $description = (Get-Item -LiteralPath $path).VersionInfo.FileDescription
             if ($description -and $description.Trim()) { return $description.Trim() }
         }
-    } catch { }
-    return [IO.Path]::GetFileName($path)
+        return [IO.Path]::GetFileName($path)
+    } catch { return $KeyName }
 }
 
-function Read-PcCapabilityKey([string]$Path, [bool]$Packaged) {
+function Read-PcCapabilityKey([string]$Path, [bool]$Packaged, $LastBoot) {
     # One app's record: the last time it started and stopped using the capability
     $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
     if (-not $key) { return }
@@ -38,15 +40,18 @@ function Read-PcCapabilityKey([string]$Path, [bool]$Packaged) {
     if ($start -le 0) { return }
     $when = $null
     try { $when = [DateTime]::FromFileTime($start) } catch { return }
+    # Started and not stopped since: in use right now. Unless it started before the PC last
+    # booted: then the app crashed or the power went out mid-call, and the record was never closed.
+    $inUse = ($stop -eq 0 -or $stop -lt $start)
+    if ($inUse -and $LastBoot -and $when -lt [datetime]$LastBoot) { $inUse = $false }
     [pscustomobject]@{
-        App    = Get-PcCapabilityAppName $key.PSChildName $Packaged
+        App      = Get-PcCapabilityAppName $key.PSChildName $Packaged
         LastUsed = $when
-        # Started and not stopped since: in use right now
-        InUse  = ($stop -eq 0 -or $stop -lt $start)
+        InUse    = $inUse
     }
 }
 
-function Get-PcCapabilityUsage([string]$Capability) {
+function Get-PcCapabilityUsage([string]$Capability, $LastBoot) {
     # What Settings > Privacy > Camera (and the others) shows as recent activity, for the user
     # running PitCrew. Through Resolve-PcRegistryPath, so the tests can supply their own records.
     $base = Resolve-PcRegistryPath "$script:PcConsentStore\$Capability"
@@ -59,9 +64,9 @@ function Get-PcCapabilityUsage([string]$Capability) {
     $apps = @(
         foreach ($k in @(Get-ChildItem -LiteralPath $base -ErrorAction SilentlyContinue)) {
             if ($k.PSChildName -eq 'NonPackaged') {
-                foreach ($n in @(Get-ChildItem -LiteralPath $k.PSPath -ErrorAction SilentlyContinue)) { Read-PcCapabilityKey $n.PSPath $false }
+                foreach ($n in @(Get-ChildItem -LiteralPath $k.PSPath -ErrorAction SilentlyContinue)) { Read-PcCapabilityKey $n.PSPath $false $LastBoot }
             } else {
-                Read-PcCapabilityKey $k.PSPath $true
+                Read-PcCapabilityKey $k.PSPath $true $LastBoot
             }
         })
     [pscustomobject]@{ Capability = $Capability; Allowed = $allowed; Apps = @($apps | Sort-Object LastUsed -Descending) }
@@ -75,8 +80,14 @@ function Get-PcRegistryNumber([string]$Path, [string]$Name) {
 }
 
 function Get-PcAntivirusFacts {
-    $products = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue |
-            ForEach-Object { [string]$_.displayName } | Where-Object { $_ } | Select-Object -Unique)
+    # ProductsRead false when Windows Security couldn't be asked: then nothing is said about it
+    $products = @()
+    $productsRead = $false
+    try {
+        $products = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction Stop |
+                ForEach-Object { [string]$_.displayName } | Where-Object { $_ } | Select-Object -Unique)
+        $productsRead = $true
+    } catch { }
     $defender = $null
     try {
         $s = Get-MpComputerStatus -ErrorAction Stop
@@ -86,7 +97,19 @@ function Get-PcAntivirusFacts {
             SignatureAge = [int]$s.AntivirusSignatureAge
         }
     } catch { }
-    [pscustomobject]@{ Products = $products; Defender = $defender }
+    [pscustomobject]@{ Products = $products; ProductsRead = $productsRead; Defender = $defender }
+}
+
+function Get-PcMemoryIntegrity {
+    # What is running (Win32_DeviceGuard: 2 = hypervisor-protected code integrity), not just what was
+    # configured; the registry value only when that can't be read. $null: couldn't read either.
+    try {
+        $dg = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
+        if ($dg) { return [bool](@($dg.SecurityServicesRunning) -contains 2) }
+    } catch { }
+    $v = Get-PcRegistryNumber 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled'
+    if ($null -eq $v) { return $null }
+    return $v -eq 1
 }
 
 function Get-PcFirewallFacts {
@@ -117,9 +140,11 @@ function Get-PcTpmFacts {
 function Get-PcEncryptionFacts {
     # BitLocker or device encryption on each fixed drive with a letter; needs administrator rights
     try {
+        # The Windows drive and fixed data drives (VolumeType 0 and 1): a USB stick plugged in
+        # mustn't turn "on" into "partly". ProtectionStatus 1 = on, 0 = off, 2 = unknown (locked).
         @(Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction Stop |
-                Where-Object { $_.DriveLetter } | Sort-Object DriveLetter | ForEach-Object {
-                    [pscustomobject]@{ Drive = [string]$_.DriveLetter; Protected = [int]$_.ProtectionStatus -eq 1 }
+                Where-Object { $_.DriveLetter -and (@(0, 1) -contains [int]$_.VolumeType) } | Sort-Object DriveLetter | ForEach-Object {
+                    [pscustomobject]@{ Drive = [string]$_.DriveLetter; Protected = [int]$_.ProtectionStatus -eq 1; Unknown = [int]$_.ProtectionStatus -eq 2 }
                 })
     } catch { $null }
 }
@@ -174,6 +199,9 @@ function Get-PcSecurityFacts {
         try { & $Body } catch { Write-PcLog "Security: $Name not read: $($_.Exception.Message)" 'Warn'; $null }
     }
     $isAdmin = Test-PcAdmin
+    $lastBoot = $null
+    try { $lastBoot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { }
+    $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
     [pscustomobject]@{
         IsAdmin          = $isAdmin
         Antivirus        = & $read 'antivirus' { Get-PcAntivirusFacts }
@@ -181,11 +209,17 @@ function Get-PcSecurityFacts {
         SecureBoot       = Get-PcRegistryNumber 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' 'UEFISecureBootEnabled'
         Tpm              = $(if ($isAdmin) { & $read 'tpm' { Get-PcTpmFacts } } else { $null })
         Encryption       = $(if ($isAdmin) { & $read 'encryption' { Get-PcEncryptionFacts } } else { $null })
-        Uac              = Get-PcRegistryNumber 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA'
-        MemoryIntegrity  = Get-PcRegistryNumber 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled'
+        Uac              = Get-PcRegistryNumber $uacKey 'EnableLUA'
+        # 0 = administrators are elevated without being asked
+        UacAdminPrompt   = Get-PcRegistryNumber $uacKey 'ConsentPromptBehaviorAdmin'
+        MemoryIntegrity  = Get-PcMemoryIntegrity
         SmartAppControl  = Get-PcRegistryNumber 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' 'VerifiedAndReputablePolicyState'
         LastUpdate       = & $read 'updates' { Get-PcLastUpdateFacts }
-        Capabilities     = @(foreach ($cap in $script:PcCapabilities) { & $read $cap { Get-PcCapabilityUsage $cap } })
+        # One that couldn't be read still gets its card, saying so
+        Capabilities     = @(foreach ($cap in $script:PcCapabilities) {
+                $u = & $read $cap { Get-PcCapabilityUsage $cap $lastBoot }
+                if ($u) { $u } else { [pscustomobject]@{ Capability = $cap; Allowed = $null; Apps = @(); Failed = $true } }
+            })
         Listening        = & $read 'ports' { @(Get-PcListeningFacts) }
         OtherUser        = Test-PcUserMismatch
     }
@@ -200,6 +234,8 @@ function New-PcSecurityCard([string]$Section, [string]$Title, [string]$Detail, [
 function Format-PcAgo([datetime]$When, [datetime]$Now) {
     $days = [int][Math]::Floor(($Now - $When).TotalDays)
     if ($days -le 0) { return Get-PcText 'security.today' }
+    # One day has its own word, so no language reads "1 days ago"
+    if ($days -eq 1) { return Get-PcText 'security.yesterday' }
     return Get-PcText 'security.daysAgo' -FormatArgs $days
 }
 
@@ -229,6 +265,9 @@ function ConvertTo-PcSecurityCards($Facts, [datetime]$Now = (Get-Date)) {
         }
         if ($defenderOn) { $badge = $on; $kind = 'good' }
         elseif ($products.Count -gt 0) { $badge = Get-PcText 'security.av.registered'; $kind = 'neutral' }
+        # Neither Windows Security nor Defender answered: unknown, not "off" (another product may
+        # well be protecting the PC)
+        elseif (-not $av.ProductsRead -and -not $av.Defender) { $badge = $unknown; $kind = 'neutral' }
         else { $badge = $off; $kind = 'warn' }
         New-PcSecurityCard $protection (Get-PcText 'security.av.title') ($lines -join "`n") $badge $kind
     } else { New-PcSecurityCard $protection (Get-PcText 'security.av.title') '' $unknown }
@@ -262,18 +301,23 @@ function ConvertTo-PcSecurityCards($Facts, [datetime]$Now = (Get-Date)) {
     else {
         $drives = @($Facts.Encryption)
         $protected = @($drives | Where-Object Protected)
-        $detail = (@($encAbout) + @($drives | ForEach-Object { '{0} {1}' -f $_.Drive, $(if ($_.Protected) { $on } else { $off }) })) -join "`n"
-        $badge = if ($drives.Count -gt 0 -and $protected.Count -eq $drives.Count) { $on } elseif ($protected.Count -gt 0) { Get-PcText 'security.partly' } else { $off }
+        $detail = (@($encAbout) + @($drives | ForEach-Object { '{0} {1}' -f $_.Drive, $(if ($_.Protected) { $on } elseif ($_.Unknown) { $unknown } else { $off }) })) -join "`n"
+        $badge = if ($drives.Count -gt 0 -and $protected.Count -eq $drives.Count) { $on } elseif ($protected.Count -gt 0) { Get-PcText 'security.partly' }
+            elseif (@($drives | Where-Object Unknown).Count -gt 0) { $unknown } else { $off }
         New-PcSecurityCard $protection $encTitle $detail $badge $(if ($badge -eq $on) { 'good' } else { 'neutral' })
     }
 
+    # UAC on but set to elevate administrators without asking is not "asks before"
     $uac = $Facts.Uac
-    New-PcSecurityCard $protection (Get-PcText 'security.uac.title') (Get-PcText 'security.uac.detail') $(
-        if ($null -eq $uac) { $unknown } elseif ($uac -eq 0) { $off } else { $on }) $(if ($uac -eq 0) { 'warn' } elseif ($null -eq $uac) { 'neutral' } else { 'good' })
+    $uacTitle = Get-PcText 'security.uac.title'
+    if ($null -eq $uac) { New-PcSecurityCard $protection $uacTitle (Get-PcText 'security.uac.detail') $unknown }
+    elseif ($uac -eq 0) { New-PcSecurityCard $protection $uacTitle (Get-PcText 'security.uac.detail') $off 'warn' }
+    elseif ($Facts.UacAdminPrompt -eq 0) { New-PcSecurityCard $protection $uacTitle (Get-PcText 'security.uac.silentDetail') (Get-PcText 'security.uac.silentBadge') 'warn' }
+    else { New-PcSecurityCard $protection $uacTitle (Get-PcText 'security.uac.detail') $on 'good' }
 
     $hvci = $Facts.MemoryIntegrity
     New-PcSecurityCard $protection (Get-PcText 'security.hvci.title') (Get-PcText 'security.hvci.detail') $(
-        if ($hvci -eq 1) { $on } else { $off }) $(if ($hvci -eq 1) { 'good' } else { 'neutral' })
+        if ($null -eq $hvci) { $unknown } elseif ($hvci) { $on } else { $off }) $(if ($hvci -eq $true) { 'good' } else { 'neutral' })
 
     $sac = $Facts.SmartAppControl
     if ($null -ne $sac) {
@@ -291,6 +335,7 @@ function ConvertTo-PcSecurityCards($Facts, [datetime]$Now = (Get-Date)) {
     # Camera, microphone, location: the apps that used them, most recent first
     foreach ($cap in @($Facts.Capabilities | Where-Object { $_ })) {
         $title = Get-PcText "security.cap.$($cap.Capability)"
+        if ($cap.PSObject.Properties['Failed'] -and $cap.Failed) { New-PcSecurityCard $privacy $title '' $unknown; continue }
         $apps = @($cap.Apps)
         $lines = @()
         if ($cap.Allowed -eq $false) { $lines += Get-PcText 'security.cap.denied' }

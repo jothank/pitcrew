@@ -16,8 +16,16 @@ $script:PcWingetSelfId = 'Microsoft.AppInstaller'
 # winget's documented return codes (doc/windows/package-manager/winget/returnCodes.md in
 # microsoft/winget-cli), grouped by what the user should be told
 $script:PcWingetResults = @{
-    0x8A150109 = 'restartToFinish'; 0x8A15010B = 'restartToFinish'
-    0x8A15002B = 'upToDate'; 0x8A15004F = 'upToDate'; 0x8A15010E = 'upToDate'
+    0x8A150109 = 'restartToFinish'
+    # "Your PC will restart to finish installation": the rest of the batch waits for next time
+    0x8A15010B = 'restarting'
+    # "No applicable update found": the list showed one, but none fits this PC (scope,
+    # architecture, installer type). Not the same as being up to date.
+    0x8A15002B = 'notApplicable'
+    0x8A15004F = 'upToDate'; 0x8A15010E = 'upToDate'
+    # The Update button needs administrator rights, so winget always runs elevated; some installers
+    # and per-user packages refuse that
+    0x8A150056 = 'adminContext'; 0x8A15007D = 'adminContext'
     0x8A150101 = 'inUse'; 0x8A150103 = 'inUse'; 0x8A150111 = 'inUse'
     0x8A15010A = 'restartFirst'
     0x8A150102 = 'busy'
@@ -49,22 +57,37 @@ function Get-PcWingetResult([int64]$ExitCode) {
 function Test-PcWingetId([string]$Id) {
     # Ids look like Publisher.Name, with digits, dots, dashes, underscores and plus signs
     # (Microsoft.VCRedist.2015+.x86). Anything else never reaches a command line.
-    return $Id -match '^[\p{L}\p{N}][\p{L}\p{N}._+-]*$' -and $Id.Length -le 128
+    # \z, not $: "$" would also accept a trailing newline
+    return $Id -match '^[\p{L}\p{N}][\p{L}\p{N}._+-]*\z' -and $Id.Length -le 128
 }
 
 function Get-PcWingetPath {
-    $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $cmd) { throw (Get-PcText 'updates.noWinget') }
-    return $cmd.Source
+    # winget from the installed App Installer package, under Program Files\WindowsApps where only
+    # Windows can write, signed by Microsoft. Never the winget.exe found on PATH: that alias lives in
+    # the user's own folder, and PitCrew runs it as administrator.
+    $pkg = Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
+    if (-not $pkg -or -not $pkg.InstallLocation) { throw (Get-PcText 'updates.noWinget') }
+    $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WindowsApps'
+    $exe = Join-Path $pkg.InstallLocation 'winget.exe'
+    if (-not $exe.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw (Get-PcText 'updates.noWinget')
+    }
+    $sig = Get-AuthenticodeSignature -LiteralPath $exe
+    if ($sig.Status -ne 'Valid' -or [string]$sig.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') { throw (Get-PcText 'updates.noWinget') }
+    return $exe
 }
 
 function Invoke-PcWinget {
     # Runs winget hidden and reads what it prints as UTF-8, its own encoding, whatever code page the
-    # console uses. Tests replace this function.
+    # console uses. Tests replace this function; under the test redirect the real one refuses, so a
+    # replacement that didn't take can never upgrade or search for real.
     param([Parameter(Mandatory)][string[]]$Arguments, [int]$TimeoutSec = 0)
+    Assert-PcRealSystem 'winget'
+    # Only words, ids and --options: nothing that would need quoting can reach the command line
+    foreach ($a in $Arguments) { if ($a -notmatch '^[\p{L}\p{N}._+-]+\z') { throw "Refusing winget argument: $a" } }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = Get-PcWingetPath
-    $psi.Arguments = ($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+    $psi.Arguments = $Arguments -join ' '
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.CreateNoWindow = $true
@@ -127,8 +150,10 @@ function Get-PcCellText($Cells, [int]$From, [int]$To) {
 function Test-PcCellBlank($Cells, [int]$At) { $At -ge $Cells.Count -or [string]::IsNullOrWhiteSpace($Cells[$At]) }
 
 function ConvertFrom-PcWingetTable([string]$Text) {
-    # The packages in the first table winget prints: Name, Id, Version, Available and, usually,
-    # Source. Returns $null when there is no table at all (nothing to update, or a message).
+    # The packages in the first table winget prints: Name, Id, Version, Available and, with more
+    # than one source, Source. Returns $null when there is no table to update from, otherwise
+    # { Rows; Complete }: Complete is false when some line of the table couldn't be read, so the page
+    # never says "nothing to update" about a list it only partly understood.
     $lines = @($Text -split "`n" | ForEach-Object {
             # A progress spinner rewrites the line with carriage returns: keep what was written last
             $l = $_.TrimEnd("`r")
@@ -139,6 +164,10 @@ function ConvertFrom-PcWingetTable([string]$Text) {
     $sep = -1
     for ($i = 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*-{3,}\s*$') { $sep = $i; break } }
     if ($sep -lt 0) { return $null }
+    # A table introduced by a sentence ("The following packages ... require explicit targeting:")
+    # is the one winget leaves out of upgrades on purpose (pinned, or marked to need an explicit
+    # request). When it is the only table, there is nothing to offer.
+    if ($sep -ge 2 -and $lines[$sep - 2].Trim() -match '[:：]$') { return $null }
 
     $header = ConvertTo-PcCells $lines[$sep - 1]
     # Column candidates: where a word of the header starts
@@ -152,68 +181,97 @@ function ConvertFrom-PcWingetTable([string]$Text) {
         param($Cells)
         @($starts | Where-Object { $_ -eq 0 -or ((Test-PcCellBlank $Cells ($_ - 1)) -and -not (Test-PcCellBlank $Cells $_)) })
     }
-    # The rows: up to the first blank line, each with values starting under at least four column
-    # titles. The footer ("19 upgrades available.") and other messages don't line up like that.
+    # The rows: each with values starting under at least four column titles. The table ends at the
+    # first line that doesn't line up once rows have started (the footer, "19 upgrades available.")
+    # or at a blank line. A line before the first row that doesn't line up is a row this reader
+    # couldn't measure (an emoji in a name, say): counted, so the list is reported as incomplete.
     $rows = New-Object System.Collections.Generic.List[object]
     $hits = New-Object System.Collections.Generic.List[object]
+    $skipped = 0
+    $footer = ''
     for ($i = $sep + 1; $i -lt $lines.Count; $i++) {
         if (-not $lines[$i].Trim()) { break }
         $cells = ConvertTo-PcCells $lines[$i]
         $found = @(& $startsIn $cells)
-        if ($found.Count -lt 4) { continue }
+        if ($found.Count -lt 4) {
+            if ($rows.Count -gt 0) { $footer = $lines[$i]; break }
+            $skipped++
+            continue
+        }
         $rows.Add($cells)
         $hits.Add($found)
     }
-    if ($rows.Count -eq 0) { return @() }
+    # The footer gives the count in every language ("19 upgrades available.", "19 atualizações...")
+    $expected = $null
+    $m = [regex]::Match($footer, '\d+')
+    if ($m.Success) { $expected = [int]$m.Value }
+    if ($rows.Count -eq 0) { return [pscustomobject]@{ Rows = @(); Complete = ($skipped -eq 0) } }
 
     # A real column starts under a title in every row. A title of two words ("Versão disponível")
     # gives a candidate that some row doesn't line up with, and it is dropped.
     $columns = @($starts | Where-Object { $c = $_; @($hits | Where-Object { $_ -notcontains $c }).Count -eq 0 })
     if (@(4, 5) -notcontains $columns.Count) { throw "winget: could not tell the table's columns apart ($($columns.Count))" }
 
-    foreach ($cells in $rows) {
-        $values = @(for ($k = 0; $k -lt $columns.Count; $k++) {
-                $to = if ($k + 1 -lt $columns.Count) { $columns[$k + 1] } else { [int]::MaxValue }
-                Get-PcCellText $cells $columns[$k] $to
-            })
-        $id = $values[1]
-        [pscustomobject]@{
-            Name      = $values[0]
-            Id        = $id
-            Version   = $values[2]
-            Available = $values[3]
-            Source    = $(if ($columns.Count -eq 5) { $values[4] } else { '' })
-            # A name or id cut short with an ellipsis can't be told to winget
-            Truncated = ($id.EndsWith([string][char]0x2026) -or -not (Test-PcWingetId $id))
-        }
-    }
+    $parsed = @(foreach ($cells in $rows) {
+            $values = @(for ($k = 0; $k -lt $columns.Count; $k++) {
+                    $to = if ($k + 1 -lt $columns.Count) { $columns[$k + 1] } else { [int]::MaxValue }
+                    Get-PcCellText $cells $columns[$k] $to
+                })
+            $id = $values[1]
+            [pscustomobject]@{
+                Name      = $values[0]
+                Id        = $id
+                Version   = $values[2]
+                Available = $values[3]
+                Source    = $(if ($columns.Count -eq 5) { $values[4] } else { '' })
+                # An id cut short with an ellipsis, or with characters an id can't have, is never
+                # told to winget
+                Truncated = ($id.EndsWith([string][char]0x2026) -or -not (Test-PcWingetId $id))
+            }
+        })
+    [pscustomobject]@{ Rows = $parsed; Complete = ($skipped -eq 0 -and ($null -eq $expected -or $expected -eq $parsed.Count)) }
 }
 
 # --- What can be updated, and updating it ---------------------------------------------------------
 
+function Get-PcWingetTail([string]$Output, [int]$Count = 3) {
+    # The last lines winget printed, without the progress spinner, for a message or the log
+    (@($Output -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^[-\\|/ ]+$' }) | Select-Object -Last $Count) -join ' '
+}
+
 function Get-PcProgramUpdates {
-    # Goes online through winget: only on the user's click
+    # Goes online through winget: only on the user's click. { Updates; Complete }
     Assert-PcAppsAllowed
     $r = Invoke-PcWinget -Arguments @('upgrade', '--source', $script:PcWingetSource, '--disable-interactivity') -TimeoutSec 300
     $table = ConvertFrom-PcWingetTable $r.Output
     if ($null -eq $table) {
         # No table: nothing to update, or winget stopped with a message worth showing
-        if (@('updated', 'upToDate', 'notFound') -contains (Get-PcWingetResult $r.ExitCode)) { return @() }
-        $text = (@($r.Output -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^[-\\|/ ]+$' }) | Select-Object -Last 3) -join ' '
-        throw ('winget (0x{0:X8}): {1}' -f $r.ExitCode, $text)
+        if (@('updated', 'upToDate', 'notFound', 'notApplicable') -contains (Get-PcWingetResult $r.ExitCode)) {
+            return [pscustomobject]@{ Updates = @(); Complete = $true }
+        }
+        throw ('winget (0x{0:X8}): {1}' -f $r.ExitCode, (Get-PcWingetTail $r.Output))
     }
-    @($table) | Where-Object { $_.Id } | Sort-Object { $_.Name.ToLowerInvariant() }
+    # The same package installed for the user and for the machine shows twice: one card is enough
+    $seen = @{}
+    $updates = @(@($table.Rows) | Where-Object { $_.Id } | Sort-Object { $_.Name.ToLowerInvariant() } | Where-Object {
+            if ($seen.ContainsKey($_.Id)) { $false } else { $seen[$_.Id] = $true; $true }
+        })
+    [pscustomobject]@{ Updates = $updates; Complete = [bool]$table.Complete }
 }
 
 function Update-PcPrograms {
     # Updates the given winget ids one by one; winget itself goes last. Returns one result each.
     param([Parameter(Mandatory)][string[]]$Ids, $Sync, [hashtable]$Names = @{})
     Assert-PcAppsAllowed
-    $ordered = @($Ids | Where-Object { $_ -ne $script:PcWingetSelfId }) + @($Ids | Where-Object { $_ -eq $script:PcWingetSelfId })
+    $unique = @($Ids | Select-Object -Unique)
+    $ordered = @($unique | Where-Object { $_ -ne $script:PcWingetSelfId }) + @($unique | Where-Object { $_ -eq $script:PcWingetSelfId })
     $i = 0
+    $restarting = $false
     foreach ($id in $ordered) {
         $i++
         $name = if ($Names.ContainsKey($id)) { $Names[$id] } else { $id }
+        # An installer started a restart: what is left waits for next time instead of being cut off
+        if ($restarting) { [pscustomobject]@{ Id = $id; Name = $name; Result = 'skipped'; ExitCode = $null }; continue }
         if (-not (Test-PcWingetId $id)) { [pscustomobject]@{ Id = $id; Name = $name; Result = 'failed'; ExitCode = $null }; continue }
         if ($Sync) { $Sync.Status = Get-PcText 'updates.progress' -FormatArgs $i, $ordered.Count, $name }
         try {
@@ -221,7 +279,10 @@ function Update-PcPrograms {
             $r = Invoke-PcWinget -Arguments @('upgrade', '--id', $id, '--exact', '--source', $script:PcWingetSource, '--silent',
                 '--accept-package-agreements', '--disable-interactivity')
             $result = Get-PcWingetResult $r.ExitCode
-            Write-PcLog ('Update {0}: {1} (0x{2:X8})' -f $id, $result, $r.ExitCode)
+            $line = 'Update {0}: {1} (0x{2:X8})' -f $id, $result, $r.ExitCode
+            if ($result -eq 'failed') { $line += ': ' + (Get-PcWingetTail $r.Output 5) }
+            Write-PcLog $line $(if ($result -eq 'failed') { 'Warn' } else { 'Info' })
+            if ($result -eq 'restarting') { $restarting = $true }
             [pscustomobject]@{ Id = $id; Name = $name; Result = $result; ExitCode = $r.ExitCode }
         } catch {
             Write-PcLog "Update $id failed: $($_.Exception.Message)" 'Error'

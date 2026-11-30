@@ -307,9 +307,21 @@ candidates where every row has a value starting right after a blank: a two-word 
 measured in terminal cells, not characters (a CJK character takes two, as winget pads them), so a
 Chinese program name doesn't shift the columns after it. The table ends at the first blank line;
 the footer ("19 upgrades available.") doesn't line up under four titles and is left out, and so is
-the second table of packages that need explicit targeting. winget's output is read as UTF-8
-whatever the console code page. An id winget cut short with an ellipsis, or with characters an id
-can't have, is shown but can't be ticked, and never reaches a command line.
+the second table of packages that need explicit targeting; when that table is the only one (pinned
+packages, introduced by a sentence ending in a colon), nothing is offered, so a pin is never
+overridden. A line before the first row that doesn't line up (a name with an emoji this reader
+measures differently from winget) is counted, and so is a footer count that doesn't match: either
+way the page says part of the list couldn't be read, never "nothing to update". winget's output is
+read as UTF-8 whatever the console code page. An id winget cut short with an ellipsis, or with
+characters an id can't have, is shown but can't be ticked, and never reaches a command line; the
+command line itself only accepts words, ids and options, so nothing needing quotes gets there.
+
+PitCrew runs as administrator, so winget is never taken from PATH: that alias lives in the user's
+own folder, where any program the user runs could plant one. `Get-PcWingetPath` takes `winget.exe`
+from the installed App Installer package under `Program Files\WindowsApps` (only Windows writes
+there) and checks its Authenticode signature is Microsoft's; the Apps page's reinstall uses the
+same path. `Invoke-PcWinget` refuses to run under the test redirect, like every other wrapper that
+changes the system, so a test replacement that didn't take can't upgrade or search for real.
 
 Each ticked program is updated with `winget upgrade --id <id> --exact --source winget --silent
 --accept-package-agreements --disable-interactivity`; the confirmation says the license terms of
@@ -318,8 +330,13 @@ ends the winget process running the batch. Exit codes come from winget's documen
 (`returnCodes.md` in microsoft/winget-cli) and are grouped into what the user should be told:
 updated, restart to finish, already up to date, close the program first, restart first, another
 install running, no internet, disk full, blocked by policy, cancelled, pinned, different installer
-technology, file didn't match its hash, not found, or failed with the code. Windows PowerShell reads
-a literal such as `0x8A15002B` as a negative number, so codes are compared in their unsigned form.
+technology, file didn't match its hash, not found, or failed with the code (and winget's last lines
+in the log). "No applicable update found" (`0x8A15002B`) is not "up to date": the list showed an
+update none of whose installers fits this PC, and the card stays as it was. Installers that refuse
+an administrator context (`0x8A150056`, `0x8A15007D`) say to update from the program itself. When
+an installer starts a restart (`0x8A15010B`), the rest of the batch is skipped rather than cut off.
+Windows PowerShell reads a literal such as `0x8A15002B` as a negative number, so codes are compared
+in their unsigned form. Updates can't be undone from PitCrew, and the confirmation says so.
 
 ## Security and privacy
 
@@ -328,15 +345,21 @@ anything, and shows them without a score:
 
 - **Protections:** antivirus products registered with Windows Security (`root/SecurityCenter2`;
   another product's on/off state is only reported in an undocumented form, so it isn't decoded)
-  and Microsoft Defender's own state (`Get-MpComputerStatus`, including passive mode); firewall per
-  network (`Get-NetFirewallProfile`); Secure Boot, UAC, memory integrity and Smart App Control from
-  their registry values; TPM (`Win32_Tpm`) and BitLocker (`Win32_EncryptableVolume`), which need
-  administrator rights and say so otherwise; and the newest installed update
-  (`Win32_QuickFixEngineering`), flagged after 45 days.
+  and Microsoft Defender's own state (`Get-MpComputerStatus`, including passive mode); when neither
+  answers, the card says it couldn't read, not "off". Firewall per network
+  (`Get-NetFirewallProfile`); Secure Boot and Smart App Control from their registry values; UAC from
+  `EnableLUA` and `ConsentPromptBehaviorAdmin` (0 means administrators are elevated without being
+  asked, shown as such rather than "asks before"); memory integrity from what is running
+  (`Win32_DeviceGuard`, service 2), the registry only as a fallback; TPM (`Win32_Tpm`) and BitLocker
+  (`Win32_EncryptableVolume`, the Windows and fixed data drives only), which need administrator
+  rights and say so otherwise; and the newest installed update (`Win32_QuickFixEngineering`),
+  flagged after 45 days.
 - **Camera, microphone, location:** the records Settings > Privacy shows as recent activity
   (`CapabilityAccessManager\ConsentStore` in the user's registry): each app's last start and stop,
-  "in use now" when it started and hasn't stopped. Desktop programs are named by their file
-  description. Read through `Resolve-PcRegistryPath`, so the tests supply their own records. They
+  "in use now" when it started and hasn't stopped since the PC last booted (a record a crash left
+  open before that is just "last used"). Desktop programs are named by their file description, read
+  only from local drive paths: a `\\server\share` record is never opened, so the page can't reach
+  the network. Read through `Resolve-PcRegistryPath`, so the tests supply their own records. They
   belong to the account running PitCrew, and the page says so when that isn't the signed-in user.
 - **Network:** TCP ports waiting for connections (`Get-NetTCPConnection -State Listen`), grouped by
   program with the services in it; bound to every address or to a network address means other

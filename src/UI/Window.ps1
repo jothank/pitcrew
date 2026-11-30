@@ -1632,15 +1632,18 @@ function ConvertTo-PcUpdateCard($Update) {
 }
 
 function Invoke-PcSearchUpdates {
-    Start-PcJob -Work { param($Sync) @(Get-PcProgramUpdates) } -Status (Get-PcText 'status.searching') -OnDone {
+    Start-PcJob -Work { param($Sync) Get-PcProgramUpdates } -Status (Get-PcText 'status.searching') -OnDone {
         param($r)
         if ($script:PcPage -ne 'updates') { return }
-        $updates = @($r | Where-Object { $_ })
+        $res = $r[-1]
+        $updates = @($res.Updates | Where-Object { $_ })
         Update-PcStatusFilter 'updates'
         $Ui.SearchBox.Text = ''
         $Ui.FilterBar.Visibility = if ($updates.Count -gt 0) { 'Visible' } else { 'Collapsed' }
+        # Part of winget's list couldn't be read: said so, never taken for "nothing to update"
+        Set-PcPageInfo $(if ($res.Complete) { '' } else { Get-PcText 'updates.incomplete' })
         # Nothing comes ticked: each update is the user's choice
-        Set-PcItems @(foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }) 'updates.none'
+        Set-PcItems @(foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }) $(if ($res.Complete) { 'updates.none' } else { 'updates.incomplete' })
         if ($updates.Count -gt 0) { $Ui.StatusText.Text = Get-PcText 'updates.found' -FormatArgs $updates.Count }
     }
 }
@@ -1663,16 +1666,16 @@ function Invoke-PcUpdatePrograms {
     Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }); Names = $names } -Status (Get-PcText 'status.installing') -OnDone {
         param($r)
         $results = @($r | Where-Object { $_ })
-        $ok = @($results | Where-Object { @('updated', 'restartToFinish', 'upToDate') -contains $_.Result }).Count
+        # "Worked" only for what is really on the new version now
+        $ok = @($results | Where-Object { @('updated', 'restartToFinish', 'restarting', 'upToDate') -contains $_.Result }).Count
         $lines = @(Get-PcText 'updates.done' -FormatArgs $ok, ($results.Count - $ok))
         $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcUpdateResultText $_) })
-        if (@($results | Where-Object { $_.Result -eq 'restartToFinish' }).Count -gt 0) { $lines += ''; $lines += Get-PcText 'msg.reboot' }
         # The cards that went through are marked in place; searching again goes online, so it waits for a click
         if ($script:PcPage -eq 'updates') {
             foreach ($item in @($Ui.Items.ItemsSource)) {
                 $res = $results | Where-Object { $_.Id -eq $item.Id } | Select-Object -First 1
                 if (-not $res) { continue }
-                $done = @('updated', 'restartToFinish', 'upToDate') -contains $res.Result
+                $done = @('updated', 'restartToFinish', 'restarting', 'upToDate') -contains $res.Result
                 $item.Badge = Get-PcUpdateResultText $res
                 $item.BadgeKind = $(if ($res.Result -eq 'updated' -or $res.Result -eq 'upToDate') { 'good' } else { 'warn' })
                 if ($done) { $item.IsSelected = $false; $item.IsEnabled = $false }

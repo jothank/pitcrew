@@ -84,8 +84,10 @@ function Install-PcApps {
     foreach ($name in $Packages) {
         $app = $catalog | Where-Object package -eq $name | Select-Object -First 1
         if (-not $app) { throw "Unknown app: $name" }
-        # The Store's terms are accepted by the user through the confirmation in the UI
-        & winget.exe install --id $app.storeId --source msstore --exact --silent --disable-interactivity `
+        # The Store's terms are accepted by the user through the confirmation in the UI. winget from
+        # its protected package folder, never the alias on PATH (src\Modules\Updates.ps1).
+        Assert-PcRealSystem "reinstall $name"
+        & (Get-PcWingetPath) install --id $app.storeId --source msstore --exact --silent --disable-interactivity `
             --accept-package-agreements --accept-source-agreements | Out-Null
         $code = $LASTEXITCODE
         # 0x8A15002B: already installed
