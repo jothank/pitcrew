@@ -64,14 +64,18 @@ function Test-PcWingetId([string]$Id) {
 function Get-PcWingetPath {
     # winget from the installed App Installer package, under Program Files\WindowsApps where only
     # Windows can write, signed by Microsoft. Never the winget.exe found on PATH: that alias lives in
-    # the user's own folder, and PitCrew runs it as administrator.
-    $pkg = Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction SilentlyContinue |
-        Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1
+    # the user's own folder, and PitCrew runs it as administrator. Only Microsoft's own package
+    # (its publisher id) as the Store or Windows installed it: a sideloaded package of the same
+    # name, signed by someone else, is never picked, whatever its version.
+    $pkg = @(Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction SilentlyContinue | Where-Object {
+            $_.PublisherId -eq '8wekyb3d8bbwe' -and @('Store', 'System') -contains [string]$_.SignatureKind
+        }) | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1
     if (-not $pkg -or -not $pkg.InstallLocation) { throw (Get-PcText 'updates.noWinget') }
     # The 64-bit Program Files even if a 32-bit host started PitCrew
     $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { [Environment]::GetFolderPath('ProgramFiles') }
-    $root = Join-Path $programFiles 'WindowsApps'
-    $exe = Join-Path $pkg.InstallLocation 'winget.exe'
+    $root = [IO.Path]::GetFullPath((Join-Path $programFiles 'WindowsApps'))
+    # Normalized first, so "WindowsApps\..\elsewhere" can't pass for a path inside it
+    $exe = [IO.Path]::GetFullPath((Join-Path $pkg.InstallLocation 'winget.exe'))
     if (-not $exe.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw (Get-PcText 'updates.noWinget')
     }
@@ -84,18 +88,34 @@ function Invoke-PcWinget {
     # Runs winget hidden and reads what it prints as UTF-8, its own encoding, whatever code page the
     # console uses. Tests replace this function; under the test redirect the real one refuses, so a
     # replacement that didn't take can never upgrade or search for real.
-    param([Parameter(Mandatory)][string[]]$Arguments, [int]$TimeoutSec = 0)
+    # -TimeoutSec: read-only calls, ended when they take longer. -WaitSec: installs, never cut short;
+    # PitCrew only stops waiting (TimedOut). { ExitCode; Output; TimedOut }
+    param([Parameter(Mandatory)][string[]]$Arguments, [int]$TimeoutSec = 0, [int]$WaitSec = 0)
     Assert-PcRealSystem 'winget'
     # Only words, ids and --options: nothing that would need quoting can reach the command line
     foreach ($a in $Arguments) { if ($a -notmatch '^[\p{L}\p{N}._+-]+\z') { throw "Refusing winget argument: $a" } }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = Get-PcWingetPath
     $psi.Arguments = $Arguments -join ' '
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.CreateNoWindow = $true
-    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
-    $p = [Diagnostics.Process]::Start($psi)
+    Invoke-PcCapturedProcess $psi -TimeoutSec $TimeoutSec -WaitSec $WaitSec
+}
+
+function Invoke-PcCapturedProcess {
+    # Runs a program hidden and reads what it prints as UTF-8: { ExitCode; Output; TimedOut }. Only
+    # Invoke-PcWinget calls it; on its own so the waiting can be tested with harmless programs.
+    # -TimeoutSec ends a program that takes longer and throws (read-only calls only). -WaitSec stops
+    # waiting without ending it: TimedOut, and its output keeps being drained in the background so
+    # it never blocks on a full pipe. Once the program has ended, its output is awaited for at most
+    # -OutputWaitSec: a program it started (an app an installer opens) can inherit the output pipe
+    # and hold it open for hours.
+    param([Parameter(Mandatory)][Diagnostics.ProcessStartInfo]$Info, [int]$TimeoutSec = 0, [int]$WaitSec = 0, [int]$OutputWaitSec = 30)
+    $Info.UseShellExecute = $false
+    $Info.RedirectStandardOutput = $true
+    $Info.CreateNoWindow = $true
+    $Info.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($Info)
+    # Left open while the read is still pending: closing it would cut the pipe under the program
+    $release = $true
     try {
         $read = $p.StandardOutput.ReadToEndAsync()
         if ($TimeoutSec -gt 0) {
@@ -104,9 +124,16 @@ function Invoke-PcWinget {
                 try { $p.Kill() } catch { }
                 throw (Get-PcText 'updates.timeout')
             }
+        } elseif ($WaitSec -gt 0) {
+            if (-not $p.WaitForExit($WaitSec * 1000)) {
+                $release = $false
+                return [pscustomobject]@{ ExitCode = $null; Output = ''; TimedOut = $true }
+            }
         } else { $p.WaitForExit() }
-        [pscustomobject]@{ ExitCode = $p.ExitCode; Output = $read.Result }
-    } finally { $p.Dispose() }
+        $output = ''
+        try { if ($read.Wait($OutputWaitSec * 1000)) { $output = $read.Result } else { $release = $false } } catch { }
+        [pscustomobject]@{ ExitCode = $p.ExitCode; Output = $output; TimedOut = $false }
+    } finally { if ($release) { $p.Dispose() } }
 }
 
 # --- Reading the table ----------------------------------------------------------------------------

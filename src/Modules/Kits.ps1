@@ -3,15 +3,26 @@
 # downloads nothing itself: winget fetches each installer from its community catalog and checks the
 # file's hash before running it. Only apps in the catalog are installed, by their exact winget id.
 #
-# Every catalog entry was checked against microsoft/winget-pkgs: the id exists, and its installer
-# runs from an administrator context (PitCrew always runs elevated) with no extra arguments.
+# Every catalog entry was checked against microsoft/winget-pkgs: the id exists, its installer runs
+# from an administrator context (PitCrew always runs elevated) with no extra arguments, and it is a
+# real installer (with a Start menu entry), not only a portable copy.
+#
+# winget prefers per-user installers, so many apps install into the profile of the account running
+# PitCrew: installing is refused unless that account provably is the one signed in, and an app an
+# installer opened with PitCrew's administrator rights is closed again (Close-PcKitElevatedApps).
 
 # Category order on the page; each has a text "kits.cat.<category>"
 $script:PcKitCategories = @('browser', 'chat', 'media', 'games', 'utilities', 'work', 'dev', 'creative')
 
+# How long one install may run before PitCrew stops waiting for it. It is never cut short: winget
+# keeps going, and the rest of the batch is skipped (it would only find "another install running").
+$script:PcKitInstallWaitSec = 3600
+
 # What a winget code means when installing, where that differs from updating (Updates.ps1). Without
 # --no-upgrade, "install" on a package that is already there tries to upgrade it, so every "nothing
-# newer" or "can't upgrade that one" answer means the app is installed already.
+# newer" or "can't upgrade that one" answer means the app is installed already. That rests on
+# winget recognizing the program in Apps & features, so it is a result of its own, never counted
+# as installed by PitCrew.
 # (doc/windows/package-manager/winget/returnCodes.md in microsoft/winget-cli)
 $script:PcKitInstallResults = @{
     0x8A150061 = 'alreadyInstalled'   # found an installed version
@@ -19,8 +30,12 @@ $script:PcKitInstallResults = @{
     0x8A15010E = 'alreadyInstalled'   # a higher version is installed
     0x8A15002B = 'alreadyInstalled'   # no applicable update
     0x8A15004F = 'alreadyInstalled'   # the catalog's version is not newer
+    0x8A150050 = 'alreadyInstalled'   # the installed version is unknown, so it isn't upgraded
     0x8A150068 = 'alreadyInstalled'   # pinned, so not upgraded
     0x8A15008E = 'alreadyInstalled'; 0x8A150114 = 'alreadyInstalled'   # installed by another kind of installer
+    # Installed for the user already, and winget won't upgrade a per-user package as administrator.
+    # (0x8A150056, an installer that refuses administrator rights altogether, stays "adminContext".)
+    0x8A15007D = 'alreadyInstalled'
     # None of the installers fits this PC (processor, Windows version)
     0x8A150010 = 'notApplicable'; 0x8A150113 = 'notApplicable'
     0x8A150017 = 'notFound'
@@ -33,7 +48,7 @@ $script:PcKitInstallResults = @{
 # Every result Install-PcKitApps gives; each has a text "kits.result.<name>" ("failed" takes the code)
 $script:PcKitResultNames = @('installed', 'alreadyInstalled', 'restartToFinish', 'restarting', 'skipped', 'failed',
     'notApplicable', 'notFound', 'inUse', 'busy', 'noNetwork', 'downloadFailed', 'diskFull', 'blocked', 'cancelled',
-    'hashMismatch', 'securityCheck', 'missingDependency', 'adminContext', 'restartFirst')
+    'hashMismatch', 'securityCheck', 'missingDependency', 'adminContext', 'restartFirst', 'timeout')
 
 function Get-PcKitResult([int64]$ExitCode) {
     if ($ExitCode -eq 0) { return 'installed' }
@@ -61,7 +76,8 @@ function Get-PcKitCatalog {
         $name = Resolve-PcLocalized $a.name
         $why = if (-not ($id -is [string]) -or $id -cnotmatch '^[a-z0-9][a-z0-9-]{0,39}\z') { 'bad id' }
         elseif ($byId.ContainsKey($id)) { 'id listed twice' }
-        elseif (-not ($a.winget -is [string]) -or -not (Test-PcWingetId $a.winget)) { 'bad winget id' }
+        # Stricter than Test-PcWingetId: ASCII only, and it can't start like an option ("--override")
+        elseif (-not ($a.winget -is [string]) -or $a.winget -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\z') { 'bad winget id' }
         elseif ($wingets.ContainsKey($a.winget)) { 'winget id listed twice' }
         elseif ($script:PcKitCategories -cnotcontains $a.category) { "unknown category '$($a.category)'" }
         elseif (-not $name) { 'no name' }
@@ -95,6 +111,15 @@ function Get-PcKitCatalog {
         $kits.Add([pscustomobject]@{ Id = $id; Name = $name; Description = Resolve-PcLocalized $k.description; Apps = $members.ToArray() })
     }
     [pscustomobject]@{ Apps = $apps.ToArray(); Kits = $kits.ToArray() }
+}
+
+function Assert-PcKitUser {
+    # Installs land in the profile of the account running PitCrew, and winget lists that account's
+    # per-user apps. Test-PcUserMismatch lets PitCrew go on when it can't tell who is signed in (no
+    # explorer.exe, WMI broken); here that is refused too: only when the account signed in at this
+    # desktop provably is the one running PitCrew.
+    $interactive = Get-PcInteractiveUserSid
+    if (-not $interactive -or $interactive -ne (Get-PcCurrentUserSid)) { throw (Get-PcText 'kits.otherUser') }
 }
 
 # --- What is installed ----------------------------------------------------------------------------
@@ -159,7 +184,7 @@ function Get-PcInstalledWingetIds {
     # list couldn't be read.
     param($Sync)
     # As another account, winget would list that account's per-user apps, not the user's
-    if (Test-PcUserMismatch) { throw (Get-PcText 'kits.otherUser') }
+    Assert-PcKitUser
     if ($Sync) { $Sync.Status = Get-PcText 'kits.checking' }
     $r = Invoke-PcWinget -Arguments @('list', '--source', $script:PcWingetSource, '--disable-interactivity', '--accept-source-agreements') -TimeoutSec 300
     $list = ConvertFrom-PcWingetList $r.Output
@@ -171,17 +196,128 @@ function Get-PcInstalledWingetIds {
     return $list
 }
 
+# --- Apps an installer left running as administrator ----------------------------------------------
+
+function Initialize-PcKitNative {
+    # Compiled on first use only: most sessions never install anything
+    if ('PitCrew.KitProcess' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace PitCrew {
+    public class KitProcessFacts {
+        public string Path;
+        public DateTime? StartUtc;
+        public bool? Elevated;
+    }
+    // Read-only facts about a process, through a handle that can only query it
+    public static class KitProcess {
+        const uint QueryLimitedInformation = 0x1000;
+        const uint TokenQuery = 0x0008;
+        const int TokenElevation = 20;
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
+
+        // Null when the process can't be opened; each fact null when it can't be read
+        public static KitProcessFacts Query(int id) {
+            IntPtr process = OpenProcess(QueryLimitedInformation, false, id);
+            if (process == IntPtr.Zero) return null;
+            try {
+                var facts = new KitProcessFacts();
+                var name = new StringBuilder(32768);
+                int size = name.Capacity;
+                if (QueryFullProcessImageName(process, 0, name, ref size)) facts.Path = name.ToString(0, size);
+                long creation, exit, kernel, user;
+                if (GetProcessTimes(process, out creation, out exit, out kernel, out user)) facts.StartUtc = DateTime.FromFileTimeUtc(creation);
+                IntPtr token;
+                if (OpenProcessToken(process, TokenQuery, out token)) {
+                    try {
+                        int elevated, returned;
+                        if (GetTokenInformation(token, TokenElevation, out elevated, 4, out returned)) facts.Elevated = elevated != 0;
+                    } finally { CloseHandle(token); }
+                }
+                return facts;
+            } finally { CloseHandle(process); }
+        }
+    }
+}
+'@
+}
+
+function Select-PcKitLaunched {
+    # Of the given processes ({ Id; Name; SessionId; Path; StartUtc; Elevated }), the ones an installer
+    # opened with administrator rights: in this session, started since the install began, elevated,
+    # and run from the user's own AppData (where per-user apps live), not from its temp folder (where
+    # installers run from). Anything unknown counts against.
+    param($Processes, [datetime]$SinceUtc, [int]$SessionId, [string[]]$Roots, [string[]]$Exclude)
+    foreach ($p in @($Processes)) {
+        if ($null -eq $p -or $p.SessionId -ne $SessionId -or $p.Elevated -ne $true -or -not $p.Path -or $null -eq $p.StartUtc -or $p.StartUtc -lt $SinceUtc) { continue }
+        $full = try { [IO.Path]::GetFullPath($p.Path) } catch { $null }
+        if (-not $full -or @($Roots | Where-Object { Test-PcPathUnder $full $_ }).Count -eq 0) { continue }
+        if (@($Exclude | Where-Object { Test-PcPathUnder $full $_ }).Count -gt 0) { continue }
+        $p
+    }
+}
+
+function Close-PcKitElevatedApps {
+    # PitCrew runs installers as administrator, so an app a per-user installer opens at the end
+    # (Discord's does) would keep those rights for the whole session. Asks each such process to close,
+    # then ends whatever still runs after 5 seconds, only if it is the same process and still
+    # elevated. Returns the names of the programs closed. Never touches a process in another
+    # session, one without administrator rights, or one that was already running before the install.
+    param([Parameter(Mandatory)][datetime]$SinceUtc)
+    Assert-PcRealSystem 'close apps an installer opened'
+    Initialize-PcKitNative
+    $session = (Get-Process -Id $PID).SessionId
+    $all = foreach ($p in @(Get-Process)) {
+        if ($p.SessionId -ne $session -or $p.Id -eq $PID) { continue }
+        $f = [PitCrew.KitProcess]::Query($p.Id)
+        if ($f) { [pscustomobject]@{ Id = $p.Id; Name = $p.ProcessName; SessionId = $p.SessionId; Path = $f.Path; StartUtc = $f.StartUtc; Elevated = $f.Elevated } }
+    }
+    # Known folders of the account running PitCrew, which Assert-PcKitUser proved is the one signed in
+    $roots = @([Environment]::GetFolderPath('LocalApplicationData'), [Environment]::GetFolderPath('ApplicationData')) | Where-Object { $_ }
+    $targets = @(Select-PcKitLaunched $all $SinceUtc $session $roots @([IO.Path]::GetTempPath()))
+    if ($targets.Count -eq 0) { return }
+    foreach ($t in $targets) { try { [void](Get-Process -Id $t.Id -ErrorAction Stop).CloseMainWindow() } catch { } }
+    $deadline = (Get-Date).AddSeconds(5)
+    foreach ($t in $targets) {
+        $left = [int]($deadline - (Get-Date)).TotalMilliseconds
+        if ($left -le 0) { break }
+        try { [void](Get-Process -Id $t.Id -ErrorAction Stop).WaitForExit($left) } catch { }
+    }
+    foreach ($t in $targets) {
+        $proc = Get-Process -Id $t.Id -ErrorAction SilentlyContinue
+        if (-not $proc) { continue }
+        # The id may belong to another process by now: only the same one, still elevated
+        $now = [PitCrew.KitProcess]::Query($t.Id)
+        if (-not $now -or $now.StartUtc -ne $t.StartUtc -or $now.Elevated -ne $true) { continue }
+        try { $proc.Kill() } catch { Write-PcLog "Couldn't end $($t.Name) ($($t.Path)): $($_.Exception.Message)" 'Warn' }
+    }
+    Write-PcLog ('Closed what an installer opened as administrator: {0}' -f (($targets | ForEach-Object { '{0} ({1})' -f $_.Name, $_.Path }) -join ', ')) 'Warn'
+    @($targets | ForEach-Object Name | Select-Object -Unique)
+}
+
 # --- Installing -----------------------------------------------------------------------------------
 
 function Install-PcKitApps {
     # Installs the given catalog apps one by one, in the order given, each once. Returns one
-    # { Id; Winget; Name; Result; ExitCode; Error } each; Result is one of $script:PcKitResultNames.
-    # An id that isn't in the catalog is "failed" and never reaches winget. $Sync.Cancel stops before
-    # the next app, and an installer restarting the PC stops the batch: the rest is "skipped".
-    param([Parameter(Mandatory)][string[]]$Ids, $Sync, [string]$Path)
-    # Per-user installers (Discord, Signal, Telegram...) would land in the profile of whoever runs
-    # PitCrew, not in the profile of the person signed in
-    if (Test-PcUserMismatch) { throw (Get-PcText 'kits.otherUser') }
+    # { Id; Winget; Name; Result; ExitCode; Error; ClosedElevated } each; Result is one of
+    # $script:PcKitResultNames, and ClosedElevated says an app its installer opened as administrator
+    # was closed again (the page asks to open it from the Start menu). An id that isn't in the
+    # catalog is "failed" and never reaches winget. $Sync.Cancel stops before the next app; an
+    # installer restarting the PC, or one still running after $script:PcKitInstallWaitSec
+    # ("timeout"), stops the batch: the rest is "skipped". No ids: nothing happens.
+    param([Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Ids, $Sync, [string]$Path)
+    if (@($Ids).Count -eq 0) { return }
+    Assert-PcKitUser
     $catalog = if ($Path) { Get-PcKitCatalog -Path $Path } else { Get-PcKitCatalog }
     $byId = @{}
     foreach ($a in $catalog.Apps) { $byId[$a.Id] = $a }
@@ -200,30 +336,46 @@ function Install-PcKitApps {
         $app = $q.App
         if (-not $app) {
             Write-PcLog "Install $($q.Raw): not in the catalog" 'Warn'
-            [pscustomobject]@{ Id = $q.Raw; Winget = $null; Name = $q.Raw; Result = 'failed'; ExitCode = $null; Error = $null }
+            [pscustomobject]@{ Id = $q.Raw; Winget = $null; Name = $q.Raw; Result = 'failed'; ExitCode = $null; Error = $null; ClosedElevated = $false }
             continue
         }
         if (-not $stop -and $Sync -and $Sync.Cancel) { $stop = $true; Write-PcLog 'Install apps: cancelled' }
-        if ($stop) { [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = 'skipped'; ExitCode = $null; Error = $null }; continue }
+        if ($stop) { [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = 'skipped'; ExitCode = $null; Error = $null; ClosedElevated = $false }; continue }
         $i++
         if ($Sync) {
             $Sync.Status = Get-PcText 'kits.progress' -FormatArgs $i, $total, $app.Name
             $Sync.Percent = [int][Math]::Min(99, [Math]::Floor(100 * ($i - 1) / $total))
         }
+        $since = [DateTime]::UtcNow
         try {
             # The user agreed in PitCrew's confirmation, which says the licenses are accepted here
             $r = Invoke-PcWinget -Arguments @('install', '--id', $app.Winget, '--exact', '--source', $script:PcWingetSource, '--silent',
-                '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
-            $result = Get-PcKitResult $r.ExitCode
-            $ok = @('installed', 'alreadyInstalled', 'restartToFinish', 'restarting') -contains $result
-            $line = 'Install {0}: {1} (0x{2:X8})' -f $app.Winget, $result, $r.ExitCode
-            if (-not $ok) { $line += ': ' + (Get-PcWingetTail $r.Output 5) }
-            Write-PcLog $line $(if ($ok) { 'Info' } else { 'Warn' })
-            if ($result -eq 'restarting') { $stop = $true }
-            [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = $result; ExitCode = $r.ExitCode; Error = $null }
+                '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') -WaitSec $script:PcKitInstallWaitSec
         } catch {
             Write-PcLog "Install $($app.Winget) failed: $($_.Exception.Message)" 'Error'
-            [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = 'failed'; ExitCode = $null; Error = $_.Exception.Message }
+            [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = 'failed'; ExitCode = $null; Error = $_.Exception.Message; ClosedElevated = $false }
+            continue
         }
+        if ($r.TimedOut) {
+            # Still installing: its processes are left alone, and the next install would only find
+            # winget busy
+            Write-PcLog "Install $($app.Winget): still running after $($script:PcKitInstallWaitSec) s; stopped waiting" 'Warn'
+            $stop = $true
+            [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = 'timeout'; ExitCode = $null; Error = $null; ClosedElevated = $false }
+            continue
+        }
+        $result = Get-PcKitResult $r.ExitCode
+        $ok = @('installed', 'alreadyInstalled', 'restartToFinish', 'restarting') -contains $result
+        $line = 'Install {0}: {1} (0x{2:X8})' -f $app.Winget, $result, $r.ExitCode
+        if (-not $ok) { $line += ': ' + (Get-PcWingetTail $r.Output 5) }
+        Write-PcLog $line $(if ($ok) { 'Info' } else { 'Warn' })
+        if ($result -eq 'restarting') { $stop = $true }
+        # After every install, whatever its result: an installer can open its app and still fail
+        $closed = $false
+        try {
+            $names = @(Close-PcKitElevatedApps -SinceUtc $since)
+            if ($names.Count -gt 0) { $closed = $true; Write-PcLog "Install $($app.Winget): closed $($names -join ', '), opened by its installer as administrator" 'Warn' }
+        } catch { Write-PcLog "Install $($app.Winget): couldn't look for apps opened as administrator: $($_.Exception.Message)" 'Warn' }
+        [pscustomobject]@{ Id = $app.Id; Winget = $app.Winget; Name = $app.Name; Result = $result; ExitCode = $r.ExitCode; Error = $null; ClosedElevated = $closed }
     }
 }

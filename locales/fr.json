@@ -871,7 +871,7 @@
   "filter.startupTasks": "Tâches planifiées",
   "filter.startupServices": "Services",
   "filter.startupExtensions": "Extensions de navigateur",
-  "kits.otherUser": "Bloqué : PitCrew s'exécute avec un autre compte que celui de la session ouverte ; les applications seraient installées pour ce compte, pas pour vous.",
+  "kits.otherUser": "Bloqué : PitCrew n'a pas pu confirmer qu'il s'exécute avec le compte de la session ouverte ; les applications pourraient être installées pour un autre compte que le vôtre.",
   "kits.checking": "Interrogation de winget sur les applications déjà installées...",
   "kits.progress": "Installation {0} sur {1} : {2}",
   "kits.cat.browser": "Navigateurs",
@@ -929,5 +929,7 @@
   "startup.extensionOff": "Désactivée dans le navigateur",
   "wu.downloading": "Téléchargement de {0} mise(s) à jour Windows...",
   "wu.installing": "Installation de {0} mise(s) à jour Windows... Cela peut prendre un moment.",
-  "kits.doneAlready": "D'après winget, {0} étaient déjà installées."
+  "kits.doneAlready": "D'après winget, {0} étaient déjà installées.",
+  "kits.result.timeout": "toujours en cours d'installation après une heure ; PitCrew a cessé d'attendre, et l'installation peut encore se terminer d'elle-même",
+  "kits.closedElevated": "{0} a été ouvert par son programme d'installation avec des droits d'administrateur ; PitCrew l'a fermé. Rouvrez-le depuis le menu Démarrer."
 }

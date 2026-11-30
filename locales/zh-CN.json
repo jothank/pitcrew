@@ -871,7 +871,7 @@
   "filter.startupTasks": "计划任务",
   "filter.startupServices": "服务",
   "filter.startupExtensions": "浏览器扩展",
-  "kits.otherUser": "已阻止：PitCrew 运行在另一个账户下，而不是你当前登录的账户，应用会被安装到那个账户，而不是你的账户。",
+  "kits.otherUser": "已阻止：PitCrew 无法确认自己运行在你当前登录的账户下，应用可能会被安装到其他账户，而不是你的账户。",
   "kits.checking": "正在向 winget 查询已安装的应用...",
   "kits.progress": "正在安装 {0}/{1}：{2}",
   "kits.cat.browser": "浏览器",
@@ -929,5 +929,7 @@
   "startup.extensionOff": "已在浏览器中停用",
   "wu.downloading": "正在下载 {0} 个 Windows 更新...",
   "wu.installing": "正在安装 {0} 个 Windows 更新...可能需要一些时间。",
-  "kits.doneAlready": "据 winget 显示，有 {0} 个已经安装。"
+  "kits.doneAlready": "据 winget 显示，有 {0} 个已经安装。",
+  "kits.result.timeout": "一小时后仍在安装；PitCrew 已停止等待，安装仍可能自行完成",
+  "kits.closedElevated": "{0} 被其安装程序以管理员权限打开；PitCrew 已将其关闭。请从“开始”菜单重新打开。"
 }

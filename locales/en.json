@@ -871,7 +871,7 @@
   "filter.startupTasks": "Scheduled tasks",
   "filter.startupServices": "Services",
   "filter.startupExtensions": "Browser extensions",
-  "kits.otherUser": "Blocked: PitCrew is running under a different account than the one signed in, so the apps would be installed for that account, not for you.",
+  "kits.otherUser": "Blocked: PitCrew couldn't confirm it's running under the account signed in, so the apps could end up installed for another account instead of yours.",
   "kits.checking": "Asking winget which apps are already installed...",
   "kits.progress": "Installing {0} of {1}: {2}",
   "kits.cat.browser": "Browsers",
@@ -929,5 +929,7 @@
   "startup.extensionOff": "Off in the browser",
   "wu.downloading": "Downloading {0} Windows update(s)...",
   "wu.installing": "Installing {0} Windows update(s)... This can take a while.",
-  "kits.doneAlready": "winget says {0} were already installed."
+  "kits.doneAlready": "winget says {0} were already installed.",
+  "kits.result.timeout": "still installing after an hour; PitCrew stopped waiting, and the installation may still finish on its own",
+  "kits.closedElevated": "{0} was opened by its installer with administrator rights; PitCrew closed it. Open it again from the Start menu."
 }

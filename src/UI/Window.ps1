@@ -2561,6 +2561,8 @@ function Invoke-PcInstallKits {
         $lines = @(Get-PcText 'kits.done' -FormatArgs $ok, ($results.Count - $ok - $already))
         if ($already -gt 0) { $lines += Get-PcText 'kits.doneAlready' -FormatArgs $already }
         $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcKitResultText $_) })
+        # An installer that opened its app with administrator rights: PitCrew closed it
+        foreach ($c in @($results | Where-Object ClosedElevated)) { $lines += Get-PcText 'kits.closedElevated' -FormatArgs $c.Name }
         if ($script:PcPage -eq 'kits') {
             foreach ($item in @($Ui.Items.ItemsSource)) {
                 $res = $results | Where-Object { $_.Id -eq $item.Id } | Select-Object -First 1

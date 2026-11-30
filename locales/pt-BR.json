@@ -871,7 +871,7 @@
   "filter.startupTasks": "Tarefas agendadas",
   "filter.startupServices": "Serviços",
   "filter.startupExtensions": "Extensões de navegador",
-  "kits.otherUser": "Bloqueado: o PitCrew está rodando com uma conta diferente da que está conectada, então os apps seriam instalados para aquela conta, não para você.",
+  "kits.otherUser": "Bloqueado: o PitCrew não conseguiu confirmar que está rodando com a conta conectada, então os apps poderiam ser instalados para outra conta, e não para a sua.",
   "kits.checking": "Perguntando ao winget quais apps já estão instalados...",
   "kits.progress": "Instalando {0} de {1}: {2}",
   "kits.cat.browser": "Navegadores",
@@ -929,5 +929,7 @@
   "startup.extensionOff": "Desligada no navegador",
   "wu.downloading": "Baixando {0} atualização(ões) do Windows...",
   "wu.installing": "Instalando {0} atualização(ões) do Windows... Pode demorar.",
-  "kits.doneAlready": "Segundo o winget, {0} já estavam instalados."
+  "kits.doneAlready": "Segundo o winget, {0} já estavam instalados.",
+  "kits.result.timeout": "ainda instalando depois de uma hora; o PitCrew parou de esperar, e a instalação ainda pode terminar sozinha",
+  "kits.closedElevated": "{0} foi aberto pelo instalador com permissão de administrador; o PitCrew fechou o app. Abra de novo pelo menu Iniciar."
 }

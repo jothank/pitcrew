@@ -871,7 +871,7 @@
   "filter.startupTasks": "Geplante Aufgaben",
   "filter.startupServices": "Dienste",
   "filter.startupExtensions": "Browser-Erweiterungen",
-  "kits.otherUser": "Gesperrt: PitCrew läuft unter einem anderen Konto als dem angemeldeten, daher würden die Apps für dieses Konto installiert und nicht für Sie.",
+  "kits.otherUser": "Gesperrt: PitCrew konnte nicht bestätigen, dass es unter dem angemeldeten Konto läuft; die Apps könnten daher für ein anderes Konto statt für Sie installiert werden.",
   "kits.checking": "winget wird gefragt, welche Apps schon installiert sind...",
   "kits.progress": "Installiere {0} von {1}: {2}",
   "kits.cat.browser": "Browser",
@@ -929,5 +929,7 @@
   "startup.extensionOff": "Im Browser deaktiviert",
   "wu.downloading": "{0} Windows-Update(s) werden heruntergeladen...",
   "wu.installing": "{0} Windows-Update(s) werden installiert... Das kann dauern.",
-  "kits.doneAlready": "Laut winget waren {0} bereits installiert."
+  "kits.doneAlready": "Laut winget waren {0} bereits installiert.",
+  "kits.result.timeout": "nach einer Stunde noch in Installation; PitCrew wartet nicht mehr, die Installation kann aber noch von selbst abschließen",
+  "kits.closedElevated": "{0} wurde vom Installationsprogramm mit Administratorrechten geöffnet; PitCrew hat es geschlossen. Öffnen Sie es erneut über das Startmenü."
 }

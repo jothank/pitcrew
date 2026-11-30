@@ -871,7 +871,7 @@
   "filter.startupTasks": "Zamanlanmış görevler",
   "filter.startupServices": "Hizmetler",
   "filter.startupExtensions": "Tarayıcı uzantıları",
-  "kits.otherUser": "Engellendi: PitCrew, oturum açılan hesaptan farklı bir hesapla çalışıyor; uygulamalar sizin için değil, o hesap için yüklenirdi.",
+  "kits.otherUser": "Engellendi: PitCrew'un oturum açılan hesapla çalıştığı doğrulanamadı; uygulamalar sizin yerinize başka bir hesap için yüklenebilirdi.",
   "kits.checking": "winget'a hangi uygulamaların zaten yüklü olduğu soruluyor...",
   "kits.progress": "Yükleniyor {0}/{1}: {2}",
   "kits.cat.browser": "Tarayıcılar",
@@ -929,5 +929,7 @@
   "startup.extensionOff": "Tarayıcıda kapalı",
   "wu.downloading": "{0} Windows güncellemesi indiriliyor...",
   "wu.installing": "{0} Windows güncellemesi yükleniyor... Bu biraz sürebilir.",
-  "kits.doneAlready": "winget'e göre {0} tanesi zaten yüklüydü."
+  "kits.doneAlready": "winget'e göre {0} tanesi zaten yüklüydü.",
+  "kits.result.timeout": "bir saat sonra hâlâ yükleniyordu; PitCrew beklemeyi bıraktı, yükleme yine de kendi kendine tamamlanabilir",
+  "kits.closedElevated": "{0}, yükleyicisi tarafından yönetici haklarıyla açıldı; PitCrew uygulamayı kapattı. Başlat menüsünden yeniden açın."
 }
