@@ -122,14 +122,26 @@ SYSTEM, not a junction, and writable by no one else. Otherwise it is moved aside
 a new one is created with its permissions set in the same call. If that fails, PitCrew changes
 nothing (fail closed), and every apply, undo and write into the folder checks this again.
 
-Cleanup deletes by handle: each file or folder is opened without following a final link, its real
-location is checked against the folder being cleaned, and only then is that exact object deleted.
-A folder swapped for a junction between listing and deleting can't redirect it. Each folder being
-cleaned (the root) is opened once (`SafeDelete.OpenRoot`): it must be a real folder whose real path,
-read from that handle, is the path asked for, so a link anywhere on the way is refused. That one
-path is the one walked and the one every deletion is checked against; nothing looks it up again, so
-swapping the root for a junction after the check leads nowhere. The handle is held, without
-`FILE_SHARE_DELETE`, until the cleanup ends, so the root can't even be renamed meanwhile.
+Cleanup deletes by handle (`SafeDelete.Delete`): each file or folder listed is opened by its exact
+name, with the `\\?\` prefix so Windows doesn't rewrite it (without it a trailing dot or space is
+stripped, and an old `victim.` would open a newer `victim`), and without following a final link. The
+real path read from that handle must be the listed path itself, inside the folder being cleaned,
+and the age rule is checked again on that handle's last write time: what is deleted is the object
+that was found old, never another one the name now leads to. A folder on the way swapped for a
+junction between listing and deleting makes the real path differ, so the deletion is refused. The
+same holds for empty folders; removing anything from a folder touches it, so a folder emptied in
+one run (or the parent of one deleted) waits for a later one.
+
+Each folder being cleaned (the root) is opened once (`SafeDelete.OpenRoot`): it must be a real
+folder whose real path, read from that handle, is the path asked for, so a link anywhere on the way
+is refused. That one path is the one walked and the one every deletion is checked against; nothing
+looks it up again, so swapping the root for a junction after the check leads nowhere. The handle is
+held, without `FILE_SHARE_DELETE`, until the cleanup ends, so the root can't even be renamed
+meanwhile. The walk (`Get-PcFolderTree`) never enters a link it lists, and pins every folder the
+same way before listing it, holding it until everything under it is listed: a folder swapped for a
+link after it was queued fails its pin and is skipped, and a folder already listed can't be swapped
+while its subfolders are still to be opened through it (a symlink there to `\\server\share` would
+otherwise make SYSTEM sign in to that server just by opening the path).
 
 The folders come from Windows, never from environment variables: Windows' own from the Windows
 directory, ProgramData from HKLM. The account's own (its Temp, its error reports) depend on rights:
@@ -802,7 +814,10 @@ would inherit. Before registering, `Use-PcScheduleFolder` reads the folder's own
 if it isn't owned by Administrators or SYSTEM, or gives anyone else a right to change it, its weekly
 cleanup tasks are deleted and the folder, once empty, is deleted and made again with
 `O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;AU)`; a folder holding anything else is
-refused. Each task is created (never updated) through COM `RegisterTaskDefinition` with its own
+refused. So is one this window may not open or read at all (`E_ACCESSDENIED`: the account that made
+it can shut administrators out): the card shows the same `taskFolder` reason instead of an error,
+telling an administrator to delete the folder in Task Scheduler and turn the weekly cleanup on
+again. PitCrew never deletes such a folder itself, since it can't see what is in it. Each task is created (never updated) through COM `RegisterTaskDefinition` with its own
 protected descriptor: `O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;AU)` for SYSTEM's, the same plus read
 and run (`0x1200a9`) for the account on its own task. Everything is then read back and compared
 (`Test-PcScheduleTaskOurs`): one program, path, arguments, account (as a SID: Task Scheduler gives
@@ -813,8 +828,13 @@ two tasks are there, PitCrew's own and enabled; `Ours` false when a weekly clean
 exactly PitCrew's.
 
 Turning it off removes every weekly cleanup task (Windows', every account's, the first version's)
-and then the folder if nothing else is in it; uninstalling does the same through the same function
-and says so if it fails. Only `Register-PcScheduleTasks` and `Unregister-PcScheduleTasks` change
+and then the folder if nothing else is in it. Uninstalling does the same through the same function,
+before anything else is removed: if that fails it stops there, PitCrew stays installed, and the
+message says to delete the tasks in Task Scheduler's PitCrew folder by hand, rather than leave
+them behind pointing at a program folder that is gone. A `\PitCrew` folder administrators can't open
+doesn't stop it: PitCrew never registers into a folder it can't read, so nothing of its own can be
+there, and otherwise any user could block the removal by creating one first. Only
+`Register-PcScheduleTasks` and `Unregister-PcScheduleTasks` change
 Task Scheduler, and both refuse under the test registry redirect. The logic they run takes the Task
 Scheduler object as a parameter, so the tests run it against one kept in memory; the rules are
 checked over a fake installed folder in the test data.

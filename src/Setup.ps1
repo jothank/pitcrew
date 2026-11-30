@@ -74,8 +74,6 @@ $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'Core\I18n.ps1')
 . (Join-Path $PSScriptRoot 'Core\Actions.ps1')
 . (Join-Path $PSScriptRoot 'Modules\Schedule.ps1')
-# What didn't go as it should without stopping the setup, shown in its last message
-$script:PcSetupWarnings = @()
 
 # Everything copied into the program folder. Tests, build tools and Install.bat stay in the zip.
 $script:PcSetupItems = 'PitCrew.ps1', 'PitCrew.bat', 'PitCrew.exe', 'LICENSE', 'README.md', 'README.pt-BR.md',
@@ -370,23 +368,30 @@ function Uninstall-PcSetup {
     # every text it still needs is already in memory
     try { foreach ($leftover in "$dir.new", $old) { if (Test-Path -LiteralPath $leftover) { Remove-PcSetupTree $leftover } } }
     catch { throw (Get-PcText 'setup.inUse') }
-    # Moving the folder aside first is the check that nothing holds a file in it. If that fails,
-    # nothing has changed yet.
-    if (Test-Path -LiteralPath $dir) {
-        try { Move-PcSetupFolder $dir $old } catch { throw (Get-PcText 'setup.inUse') }
-    }
 
     # The weekly cleanup (Cleanup page, src\Modules\Schedule.ps1) runs this copy: without it the
-    # tasks would only fail every week. Every one goes (Windows', every account's, the first
-    # version's), then the \PitCrew folder in Task Scheduler if nothing else is in it. A failure
-    # doesn't stop the removal halfway; it is logged and said in the last message. Tests never
-    # reach a real task.
+    # tasks would only fail every week. Every one goes first (Windows', every account's, the first
+    # version's), then the \PitCrew folder in Task Scheduler if nothing else is in it. If they can't
+    # be removed, nothing else is: PitCrew stays installed, and the message says to delete them in
+    # Task Scheduler by hand. Tests never reach a real task.
     if (-not $testMode) {
         try { Unregister-PcScheduleTasks }
         catch {
-            Write-PcLog "Uninstall: weekly cleanup tasks not removed: $($_.Exception.Message)" 'Error'
-            $script:PcSetupWarnings += Get-PcText 'schedule.notRemoved' @($_.Exception.Message)
+            # A \PitCrew folder administrators can't open holds nothing of PitCrew's (PitCrew never
+            # registers into a folder it can't read): the removal goes on, or any user could block it
+            # by creating such a folder first
+            if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception.InnerException -is [UnauthorizedAccessException]) {
+                Write-PcLog "Uninstall: the Task Scheduler folder \PitCrew can't be opened, so nothing of PitCrew's is in it: $($_.Exception.Message)" 'Warn'
+            } else {
+                Write-PcLog "Uninstall stopped: weekly cleanup tasks not removed: $($_.Exception.Message)" 'Error'
+                throw (Get-PcText 'schedule.notRemoved' @($_.Exception.Message))
+            }
         }
+    }
+    # Moving the folder aside is the check that nothing holds a file in it. If that fails, PitCrew
+    # stays installed with only the weekly cleanup turned off (the Cleanup page turns it on again).
+    if (Test-Path -LiteralPath $dir) {
+        try { Move-PcSetupFolder $dir $old } catch { throw (Get-PcText 'setup.inUse') }
     }
 
     # Only shortcuts that open this copy. One that can't be read or deleted stays behind rather than
@@ -504,13 +509,8 @@ try {
         }
     } else {
         Uninstall-PcSetup
-        if ($Quiet) {
-            Write-Output 'PitCrew removed'
-            foreach ($w in $script:PcSetupWarnings) { [Console]::Error.WriteLine($w) }
-        } else {
-            $text = @(Get-PcText 'setup.uninstalled' @($Pc.DataDir)) + $script:PcSetupWarnings
-            [void](Show-PcSetupMessage ($text -join "`n`n") $(if ($script:PcSetupWarnings) { 'Warning' } else { 'Info' }))
-        }
+        if ($Quiet) { Write-Output 'PitCrew removed' }
+        else { [void](Show-PcSetupMessage (Get-PcText 'setup.uninstalled' @($Pc.DataDir)) 'Info') }
     }
     exit 0
 } catch {

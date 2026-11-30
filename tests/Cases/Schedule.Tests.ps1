@@ -485,9 +485,82 @@ try {
         $setup = [IO.File]::ReadAllText((Join-Path $root 'src\Setup.ps1'))
         Assert-True ($setup -match "Modules\\Schedule\.ps1" -and $setup -match 'try \{ Unregister-PcScheduleTasks \}' -and $setup -match "Get-PcText 'schedule\.notRemoved'") 'Setup.ps1 uses Unregister-PcScheduleTasks and reports a failure'
         Assert-True ($setup -notmatch 'ScheduledTask\b') 'and no ScheduledTasks cmdlet of its own'
+        # First, never in tests, and a failure stops the removal before anything else goes, so PitCrew
+        # is not left removed with its tasks still there
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($setup, [ref]$tokens, [ref]$errors)
+        $uninstall = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Uninstall-PcSetup' }, $true)
+        $calls = @($uninstall.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+        $unregister = @($calls | Where-Object { $_.GetCommandName() -eq 'Unregister-PcScheduleTasks' })[0]
+        $move = @($calls | Where-Object { $_.GetCommandName() -eq 'Move-PcSetupFolder' })[0]
+        Assert-True ($unregister -and $move -and $unregister.Extent.StartOffset -lt $move.Extent.StartOffset) 'the tasks go before the program folder is moved aside'
+        $try = $unregister
+        while ($try -and $try -isnot [System.Management.Automation.Language.TryStatementAst]) { $try = $try.Parent }
+        $throws = @($try.CatchClauses[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] }, $true))
+        Assert-True ($throws.Count -eq 1 -and $throws[0].Pipeline.Extent.Text -match "schedule\.notRemoved") 'a failure stops the removal with the reason'
+        $gate = $try
+        while ($gate -and $gate -isnot [System.Management.Automation.Language.IfStatementAst]) { $gate = $gate.Parent }
+        Assert-True ($gate -and $gate.Clauses[0].Item1.Extent.Text -eq '-not $testMode') 'never in tests'
+    }
+
+    Test-Case 'weekly cleanup: a \PitCrew folder this window may not open or read is the taskFolder blocker, not an error' {
+        # An account that made the folder first can shut administrators out of it (E_ACCESSDENIED)
+        $denied = @(
+            {   # the folder itself can't be opened
+                $service = New-FakeTs
+                $service | Add-Member ScriptMethod GetFolder -Force {
+                    param($Path)
+                    if ($Path -eq '\PitCrew') { throw (New-Object Runtime.InteropServices.COMException 'fake: denied', -2147024891) }
+                    New-FtsFolder $Path
+                }
+                $service
+            }
+            {   # it opens, but what is in it can't be read
+                $service = New-FakeTs
+                $service | Add-Member ScriptMethod GetFolder -Force {
+                    param($Path)
+                    $f = New-FtsFolder $Path
+                    if ($Path -eq '\PitCrew') { $f | Add-Member ScriptMethod GetTasks -Force { param($Flags) throw (New-Object UnauthorizedAccessException 'fake: denied') } }
+                    $f
+                }
+                $service
+            }
+        )
+        $parts = @(Get-PcScheduleParts $script:ScRoot $script:ScMe)
+        $savedRoot = $Pc.Root
+        $Pc.Root = $script:ScRoot
+        try {
+            foreach ($make in $denied) {
+                $service = & $make
+                Add-FtsFolder '\PitCrew' $script:ScUserMadeSddl @(New-FtsTask 'Weekly cleanup (Windows)' $null $null)
+                $read = & $script:ScSaved['Get-PcScheduleTasks'] $service
+                Assert-True ($read.Exists -and $read.Denied -and @($read.Tasks).Count -eq 0) 'read for the card: there, but nothing else known'
+                $script:ScFolder = $read
+                $s = Get-PcScheduleState
+                Assert-True ($s.Blocker -eq 'taskFolder' -and -not $s.On -and -not $s.Registered) "the card shows the reason ($($s.Blocker))"
+                foreach ($call in { Set-PcScheduleTasks $service $parts }, { Remove-PcScheduleTasks $service }) {
+                    $threw = $null
+                    try { & $call } catch { $threw = $_.Exception.Message }
+                    Assert-Equal (Get-PcText 'schedule.blocked.taskFolder') $threw "turning on or off says what to do ($call)"
+                }
+                Assert-Equal 0 $script:Fts.Log.Count 'and changes nothing'
+            }
+        } finally {
+            $Pc.Root = $savedRoot
+            $script:ScFolder = $null
+        }
+        # Any other failure is still raised as it is
+        $ts = New-FakeTs
+        $ts | Add-Member ScriptMethod GetFolder -Force { param($Path) throw (New-Object Runtime.InteropServices.COMException 'fake: broken', -2147467259) }
+        $threw = $null
+        try { [void](& $script:ScSaved['Get-PcScheduleTasks'] $ts) } catch { $threw = $_.Exception.Message }
+        Assert-True ($threw -match 'fake: broken') "another error ($threw)"
     }
 
     Test-Case 'weekly cleanup: the calls that change Task Scheduler start with the guard, and refuse in tests' {
+        # The guard refuses because of the test registry redirect: without it, the real calls below
+        # would reach the real Task Scheduler, so none is made
+        Assert-True ([bool]$Pc.RegistryRedirect) 'the test redirect is on before any real call'
         foreach ($name in 'Register-PcScheduleTasks', 'Unregister-PcScheduleTasks') {
             # Read from the source first: only a guard proven to come before anything else is then called for real
             $ast = $script:ScSaved[$name].Ast
@@ -496,7 +569,7 @@ try {
             $command = if ($first -is [System.Management.Automation.Language.PipelineAst]) { $first.PipelineElements[0] }
             $guarded = $command -is [System.Management.Automation.Language.CommandAst] -and $command.GetCommandName() -eq 'Assert-PcRealSystem'
             Assert-True $guarded "$name starts with the guard (first: $first)"
-            if (-not $guarded) { continue }
+            if (-not $guarded -or -not $Pc.RegistryRedirect) { continue }
             $threw = $false
             try { & $script:ScSaved[$name] @(Get-PcScheduleParts $script:ScRoot $script:ScMe) } catch { $threw = $_.Exception.Message -like 'Refusing*' }
             Assert-True $threw "$name refuses"
@@ -509,7 +582,7 @@ try {
             $guarded = $first -is [System.Management.Automation.Language.IfStatementAst] -and $first.Clauses[0].Item1.Extent.Text -eq '$Service -is [System.__ComObject]' -and
                 @($first.Clauses[0].Item2.Statements)[0].Extent.Text -like 'Assert-PcRealSystem *'
             Assert-True $guarded "$name starts with the guard for a real Task Scheduler (first: $first)"
-            if (-not $guarded) { continue }
+            if (-not $guarded -or -not $Pc.RegistryRedirect) { continue }
             $threw = $false
             try { & $name (New-Object -ComObject Schedule.Service) @(Get-PcScheduleParts $script:ScRoot $script:ScMe) } catch { $threw = $_.Exception.Message -like 'Refusing*' }
             Assert-True $threw "$name refuses the real one"

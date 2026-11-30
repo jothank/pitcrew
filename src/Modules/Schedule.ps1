@@ -158,11 +158,11 @@ function Test-PcScheduleTaskOurs($Task, $Part) {
 }
 
 function Test-PcScheduleFolderBlocked($Folder) {
-    # The folder (Get-PcScheduleTasks) is there, someone other than an administrator may have made
-    # or changed it, and it holds something besides weekly cleanup tasks: turning on can't clear it
-    # and make it again (Use-PcScheduleFolder)
-    [bool]($Folder.Exists -and -not (Test-PcScheduleSecurity $Folder.Sddl -Folder) -and
-        ($Folder.Folders -gt 0 -or @($Folder.Tasks | Where-Object { -not (Test-PcScheduleTaskName $_.Name) }).Count -gt 0))
+    # The folder (Get-PcScheduleTasks) is there and either this window may not read it (Denied), or
+    # someone other than an administrator may have made or changed it and it holds something
+    # besides weekly cleanup tasks: turning on can't clear it and make it again (Use-PcScheduleFolder)
+    [bool]($Folder.Exists -and ($Folder.Denied -or (-not (Test-PcScheduleSecurity $Folder.Sddl -Folder) -and
+        ($Folder.Folders -gt 0 -or @($Folder.Tasks | Where-Object { -not (Test-PcScheduleTaskName $_.Name) }).Count -gt 0))))
 }
 
 function Get-PcScheduleOutcome($Result) {
@@ -195,11 +195,26 @@ function Test-PcComError($ErrorRecord, [int[]]$HResult) {
     return $false
 }
 
+function Assert-PcScheduleFolderAccess($ErrorRecord) {
+    # For a call on Task Scheduler's \PitCrew folder that failed: E_ACCESSDENIED is raised as
+    # schedule.blocked.taskFolder, which says what to do, with the COM error inside. An account
+    # that made the folder first can shut administrators out of it, and then only an administrator
+    # deleting it in Task Scheduler helps. Anything else is left to the caller to raise.
+    if (Test-PcComError $ErrorRecord -HResult @(-2147024891)) {
+        throw [UnauthorizedAccessException]::new((Get-PcText 'schedule.blocked.taskFolder'), $ErrorRecord.Exception)
+    }
+}
+
 function Get-PcScheduleComFolder($Service) {
-    # Task Scheduler's \PitCrew folder, or $null when it isn't there (file or path not found); any
-    # other error is raised
+    # Task Scheduler's \PitCrew folder, or $null when it isn't there (file or path not found). One
+    # this window may not open raises schedule.blocked.taskFolder (Assert-PcScheduleFolderAccess);
+    # any other error is raised as it is.
     try { return $Service.GetFolder($script:PcScheduleFolder) }
-    catch { if (Test-PcComError $_ -HResult @(-2147024894, -2147024893)) { return $null }; throw }
+    catch {
+        if (Test-PcComError $_ -HResult @(-2147024894, -2147024893)) { return $null }
+        Assert-PcScheduleFolderAccess $_
+        throw
+    }
 }
 
 function Get-PcScheduleDate($Value) {
@@ -235,16 +250,25 @@ function ConvertFrom-PcComTask($Task) {
     }
 }
 
-function Get-PcScheduleTasks {
+function Get-PcScheduleTasks($Service = $(Connect-PcTaskScheduler)) {
     # Read only. Task Scheduler's \PitCrew folder as plain data: whether it is there, its owner and
-    # permissions, how many folders it holds, and every task in it, hidden ones too
-    $folder = Get-PcScheduleComFolder (Connect-PcTaskScheduler)
-    if (-not $folder) { return [pscustomobject]@{ Exists = $false; Sddl = $null; Folders = 0; Tasks = @() } }
-    [pscustomobject]@{
-        Exists  = $true
-        Sddl    = $(try { [string]$folder.GetSecurityDescriptor(5) } catch { $null })
-        Folders = [int]$folder.GetFolders(0).Count
-        Tasks   = @(foreach ($t in $folder.GetTasks(1)) { ConvertFrom-PcComTask $t })
+    # permissions, how many folders it holds, and every task in it, hidden ones too. Denied: it is
+    # there but this window may not read it (E_ACCESSDENIED), so nothing else is known and the
+    # card shows the taskFolder blocker. Tests hand in the Task Scheduler kept in memory.
+    try {
+        $folder = Get-PcScheduleComFolder $Service
+        if (-not $folder) { return [pscustomobject]@{ Exists = $false; Sddl = $null; Folders = 0; Tasks = @(); Denied = $false } }
+        [pscustomobject]@{
+            Exists  = $true
+            Sddl    = $(try { [string]$folder.GetSecurityDescriptor(5) } catch { $null })
+            Folders = [int]$folder.GetFolders(0).Count
+            Tasks   = @(foreach ($t in $folder.GetTasks(1)) { ConvertFrom-PcComTask $t })
+            Denied  = $false
+        }
+    } catch {
+        if (-not (Test-PcComError $_ -HResult @(-2147024891))) { throw }
+        Write-PcLog "Task Scheduler folder $script:PcScheduleFolder could not be read: access denied" 'Warn'
+        [pscustomobject]@{ Exists = $true; Sddl = $null; Folders = 0; Tasks = @(); Denied = $true }
     }
 }
 
@@ -259,17 +283,20 @@ function Use-PcScheduleFolder($Service) {
     # made \PitCrew first, to own it or to leave itself a right that a task put there would inherit;
     # the first version also left it with the top folder's permissions, which let everyone add to
     # it. Such a folder is cleared of weekly cleanup tasks and, once empty, deleted and made again
-    # with PitCrew's permissions. One holding anything else is refused.
+    # with PitCrew's permissions. One holding anything else is refused, and so is one this window
+    # may not read or clear (Assert-PcScheduleFolderAccess).
     $name = $script:PcScheduleFolder.TrimStart('\')
     $folder = Get-PcScheduleComFolder $Service
-    if ($folder -and (Test-PcScheduleSecurity ([string]$folder.GetSecurityDescriptor(5)) -Folder)) { return $folder }
-    $top = $Service.GetFolder('\')
-    if ($folder) {
-        foreach ($task in Get-PcScheduleTaskNames $folder) { $folder.DeleteTask($task, 0) }
-        if ($folder.GetTasks(1).Count -gt 0 -or $folder.GetFolders(0).Count -gt 0) { throw (Get-PcText 'schedule.blocked.taskFolder') }
-        $top.DeleteFolder($name, 0)
-        Write-PcLog "Task Scheduler folder $script:PcScheduleFolder could be changed by others; deleted to be made again" 'Warn'
-    }
+    try {
+        if ($folder -and (Test-PcScheduleSecurity ([string]$folder.GetSecurityDescriptor(5)) -Folder)) { return $folder }
+        $top = $Service.GetFolder('\')
+        if ($folder) {
+            foreach ($task in Get-PcScheduleTaskNames $folder) { $folder.DeleteTask($task, 0) }
+            if ($folder.GetTasks(1).Count -gt 0 -or $folder.GetFolders(0).Count -gt 0) { throw (Get-PcText 'schedule.blocked.taskFolder') }
+            $top.DeleteFolder($name, 0)
+            Write-PcLog "Task Scheduler folder $script:PcScheduleFolder could be changed by others; deleted to be made again" 'Warn'
+        }
+    } catch { Assert-PcScheduleFolderAccess $_; throw }
     try { $folder = $top.CreateFolder($name, $script:PcScheduleFolderSddl) }
     catch {
         # Made again by someone else in between (ERROR_ALREADY_EXISTS)
@@ -345,15 +372,18 @@ function Set-PcScheduleTasks($Service, $Parts) {
 
 function Remove-PcScheduleTasks($Service) {
     # Through $Service: deletes every weekly cleanup task (Windows', every account's, the first
-    # version's), then the \PitCrew folder if nothing else is in it. Errors are raised. The real Task
-    # Scheduler is refused under the test redirect, as in Set-PcScheduleTasks.
+    # version's), then the \PitCrew folder if nothing else is in it. Errors are raised, a folder this
+    # window may not read or clear as schedule.blocked.taskFolder. The real Task Scheduler is
+    # refused under the test redirect, as in Set-PcScheduleTasks.
     if ($Service -is [System.__ComObject]) { Assert-PcRealSystem 'remove the weekly cleanup tasks' }
     $folder = Get-PcScheduleComFolder $Service
     if (-not $folder) { return }
-    foreach ($task in Get-PcScheduleTaskNames $folder) { $folder.DeleteTask($task, 0) }
-    if ($folder.GetTasks(1).Count -eq 0 -and $folder.GetFolders(0).Count -eq 0) {
-        $Service.GetFolder('\').DeleteFolder($script:PcScheduleFolder.TrimStart('\'), 0)
-    }
+    try {
+        foreach ($task in Get-PcScheduleTaskNames $folder) { $folder.DeleteTask($task, 0) }
+        if ($folder.GetTasks(1).Count -eq 0 -and $folder.GetFolders(0).Count -eq 0) {
+            $Service.GetFolder('\').DeleteFolder($script:PcScheduleFolder.TrimStart('\'), 0)
+        }
+    } catch { Assert-PcScheduleFolderAccess $_; throw }
 }
 
 function Register-PcScheduleTasks($Parts) {

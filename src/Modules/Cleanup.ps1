@@ -91,16 +91,35 @@ function Get-PcDeliveryOptimizationCacheBytes {
 
 function Get-PcFolderTree([string]$Folder) {
     # Walks the folder by hand instead of Get-ChildItem -Recurse, which in Windows PowerShell 5.1
-    # follows junctions and symlinks: one link inside Temp could point cleanup at Documents.
+    # follows junctions and symlinks: one link inside Temp could point cleanup at Documents. A link
+    # met in a listing is never entered, and each folder is pinned before it is listed
+    # (SafeDelete.OpenRoot: a real folder exactly where it is named, held so that neither it nor a
+    # folder above it can be renamed). A folder swapped for a link after it was queued fails the pin
+    # and is skipped. The pin stays until every folder under it is listed, so a folder already listed
+    # can't be swapped before its subfolders are opened through it: every open goes through held,
+    # real folders, never through a link (one to \\server\share would make SYSTEM sign in there).
+    # The items come out while folders are held: callers collect them before deleting anything.
     if (-not (Test-Path -LiteralPath $Folder)) { return }
-    $pending = New-Object System.Collections.Generic.Stack[string]
-    $pending.Push($Folder)
-    while ($pending.Count -gt 0) {
-        foreach ($item in @(Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction SilentlyContinue)) {
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-            if ($item.PSIsContainer) { $pending.Push($item.FullName) }
-            $item
+    $pending = New-Object System.Collections.Generic.Stack[object]
+    # The pins of the folders above the one being listed, from $Folder down: $held[$i] at depth $i
+    $held = New-Object System.Collections.Generic.List[object]
+    $pending.Push(@($Folder, 0))
+    try {
+        while ($pending.Count -gt 0) {
+            $path, $depth = $pending.Pop()
+            # Folders this one isn't under are done: let go of them
+            while ($held.Count -gt $depth) { $held[$held.Count - 1].Dispose(); $held.RemoveAt($held.Count - 1) }
+            $pin = [PitCrew.SafeDelete]::OpenRoot($path)
+            if (-not $pin) { continue }
+            $held.Add($pin)
+            foreach ($item in @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue)) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($item.PSIsContainer) { $pending.Push(@($item.FullName, ($depth + 1))) }
+                $item
+            }
         }
+    } finally {
+        foreach ($pin in $held) { $pin.Dispose() }
     }
 }
 
@@ -200,6 +219,34 @@ namespace PitCrew {
                 return SetFileInformationByHandle(h, 4, ref yes, 1);   // FileDispositionInfo
             }
         }
+
+        // The cleanup's delete: true only when the object opened at `listed` is exactly what was
+        // listed, inside the root, and last written before notAfterUtc (a local time is converted).
+        // Opened with \\?\, which turns off Win32's rewriting of the name: without it a trailing
+        // dot or space is stripped, and "victim." (old, as listed) opens "victim", a newer file
+        // that was never checked. The age is read on the handle that deletes, never taken from the
+        // listing, and the real path read from it must be `listed` itself. Local drive paths only.
+        // Delete(path, rootFinal) above stays as it is for Programs.ps1.
+        public static bool Delete(string listed, string rootFinal, DateTime notAfterUtc) {
+            if (string.IsNullOrEmpty(listed) || string.IsNullOrEmpty(rootFinal) || listed.Length < 4) return false;
+            char drive = char.ToUpperInvariant(listed[0]);
+            if (drive < 'A' || drive > 'Z' || listed[1] != ':' || listed[2] != '\\') return false;
+            string root = rootFinal.TrimEnd('\\') + "\\";
+            if (!listed.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
+            long limit = notAfterUtc.ToFileTimeUtc();
+            using (var h = CreateFileW(@"\\?\" + listed, DELETE | READ_ATTRIBUTES, SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, IntPtr.Zero)) {
+                if (h.IsInvalid) return false;
+                FileInfo info;
+                if (!GetFileInformationByHandle(h, out info) || (info.Attributes & ATTR_REPARSE) != 0) return false;
+                if (info.Written <= 0 || info.Written >= limit) return false;
+                string real = Final(h);
+                if (real == null || !string.Equals(real, listed, StringComparison.OrdinalIgnoreCase)) return false;
+                uint flags = 0x1 | 0x10;
+                if (SetDispositionEx(h, 21, ref flags, 4)) return true;
+                byte yes = 1;
+                return SetFileInformationByHandle(h, 4, ref yes, 1);
+            }
+        }
     }
 }
 '@
@@ -218,19 +265,23 @@ function Remove-PcOldFiles([string]$Folder, [int]$MinAgeHours = 24) {
 function Remove-PcOldFilesUnder([string]$RootFinal, [int]$MinAgeHours = 24) {
     # Only through Remove-PcOldFiles: $RootFinal is the real path it read from the handle it holds.
     # The walk starts there and every deletion is checked against that same string, never a path
-    # looked up again (a lookup made after a swap would point the whole cleanup at C:\).
+    # looked up again (a lookup made after a swap would point the whole cleanup at C:\). The
+    # listing only says what to try: SafeDelete.Delete opens each one by its exact name and reads
+    # its age again on the handle that deletes it.
     $freed = [int64]0
     $failed = 0
-    foreach ($file in @(Get-PcOldFiles $RootFinal $MinAgeHours)) {
-        if ([PitCrew.SafeDelete]::Delete($file.FullName, $RootFinal)) { $freed += $file.Length }
-        else { $failed++ }    # in use (goes away later), or no longer where it was listed
+    $files = @(Get-PcOldFiles $RootFinal $MinAgeHours)
+    $notAfter = [DateTime]::UtcNow.AddHours(-$MinAgeHours)
+    foreach ($file in $files) {
+        if ([PitCrew.SafeDelete]::Delete($file.FullName, $RootFinal, $notAfter)) { $freed += $file.Length }
+        else { $failed++ }    # in use (goes away later), written since, or no longer what was listed
     }
-    # Folders left empty, deepest first, only if untouched for the same period; a folder that
-    # still has anything in it simply isn't deleted
-    $limit = (Get-Date).AddHours(-$MinAgeHours)
-    Get-PcFolderTree $RootFinal | Where-Object { $_.PSIsContainer -and $_.LastWriteTime -lt $limit } |
+    # Folders left empty, deepest first, only if untouched for the same period, read on the handle
+    # too: removing anything from a folder touches it, so a folder emptied now, or the parent of one
+    # deleted now, waits for a later run. A folder that still has anything in it isn't deleted.
+    Get-PcFolderTree $RootFinal | Where-Object { $_.PSIsContainer -and $_.LastWriteTimeUtc -lt $notAfter } |
         Sort-Object { $_.FullName.Length } -Descending |
-        ForEach-Object { [void][PitCrew.SafeDelete]::Delete($_.FullName, $RootFinal) }
+        ForEach-Object { [void][PitCrew.SafeDelete]::Delete($_.FullName, $RootFinal, $notAfter) }
     return [pscustomobject]@{ FreedBytes = $freed; InUse = $failed }
 }
 

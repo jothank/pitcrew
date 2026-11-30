@@ -82,6 +82,97 @@ try {
         }
     }
 
+    Test-Case 'cleanup: a name Windows rewrites (a trailing dot or space) can''t get a newer file deleted under an old one''s age' {
+        # Any account can make "victim." and "victim " next to "victim" in Windows\Temp (through \\?\)
+        # and date them days back. Opened by that name without \\?\, Windows strips the dot or space
+        # and opens "victim": the old file listed got the new one deleted, as SYSTEM. Each one is now
+        # opened by its exact name, and the age is read on the handle that deletes.
+        $dir = Join-Path $script:ClBase 'rewritten'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        try {
+            $old = (Get-Date).AddDays(-5)
+            foreach ($name in 'victim', 'victim2') { Set-Content -LiteralPath (Join-Path $dir $name) -Value 'new' }
+            New-Item -ItemType Directory -Force -Path (Join-Path $dir 'vdir') | Out-Null
+            foreach ($twin in 'victim.', 'victim2 ') {
+                [IO.File]::WriteAllText("\\?\$dir\$twin", 'old')
+                [IO.File]::SetLastWriteTime("\\?\$dir\$twin", $old)
+            }
+            [void][IO.Directory]::CreateDirectory("\\?\$dir\vdir.")
+            [IO.Directory]::SetLastWriteTime("\\?\$dir\vdir.", $old)
+            Set-Content -LiteralPath (Join-Path $dir 'plain.txt') -Value 'x'
+            (Get-Item -LiteralPath (Join-Path $dir 'plain.txt')).LastWriteTime = $old
+            # Set up as such an account would: the twins listed as old, the new files not
+            Assert-Equal (@('plain.txt', 'victim.', 'victim2 ') | Sort-Object) @(Get-PcOldFiles $dir | ForEach-Object Name | Sort-Object) 'listed as old'
+            [void](Remove-PcOldFiles $dir 24)
+            foreach ($name in 'victim', 'victim2') { Assert-Equal 'new' ([IO.File]::ReadAllText((Join-Path $dir $name)).Trim()) "the new $name kept" }
+            Assert-True ([IO.Directory]::Exists((Join-Path $dir 'vdir'))) 'the new empty folder kept'
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $dir 'plain.txt'))) 'a plain old file still goes'
+            foreach ($twin in 'victim.', 'victim2 ', 'vdir.') { Assert-True (-not [IO.File]::Exists("\\?\$dir\$twin") -and -not [IO.Directory]::Exists("\\?\$dir\$twin")) "'$twin' itself (old) deleted by its own name" }
+
+            # The delete itself: the age on the handle, the exact name, inside the root, a drive path
+            $rootFinal = [PitCrew.SafeDelete]::FinalPath($dir)
+            $limit = [DateTime]::UtcNow.AddHours(-24)
+            $fresh = Join-Path $dir 'fresh.txt'
+            Set-Content -LiteralPath $fresh -Value 'x'
+            Assert-Equal $false ([PitCrew.SafeDelete]::Delete($fresh, $rootFinal, $limit)) 'a file written since the limit is refused'
+            Assert-True (Test-Path -LiteralPath $fresh) 'and kept'
+            Assert-Equal $true ([PitCrew.SafeDelete]::Delete($fresh, $rootFinal, [DateTime]::UtcNow.AddMinutes(1))) 'deleted once older than the limit'
+            Set-Content -LiteralPath (Join-Path $dir 'victim3') -Value 'new'
+            Assert-Equal $false ([PitCrew.SafeDelete]::Delete((Join-Path $dir 'victim3.'), $rootFinal, [DateTime]::UtcNow.AddMinutes(1))) 'a name that only Windows'' rewriting finds is refused'
+            Assert-True (Test-Path -LiteralPath (Join-Path $dir 'victim3')) 'and the file it would have reached kept'
+            $two = Join-Path $dir 'two-hours.txt'
+            Set-Content -LiteralPath $two -Value 'x'
+            (Get-Item -LiteralPath $two).LastWriteTime = (Get-Date).AddHours(-2)
+            Assert-Equal $false ([PitCrew.SafeDelete]::Delete($two, (Join-Path $script:ClBase 'elsewhere'), [DateTime]::UtcNow)) 'outside the root'
+            $unc = '\\localhost\' + $two.Substring(0, 1) + '$' + $two.Substring(2)
+            Assert-Equal $false ([PitCrew.SafeDelete]::Delete($unc, $rootFinal, [DateTime]::UtcNow)) 'not a drive path'
+            # A limit in local time is taken as local (either way round, whatever the time zone)
+            Assert-Equal $false ([PitCrew.SafeDelete]::Delete($two, $rootFinal, (Get-Date).AddHours(-3))) 'local: newer than three hours ago'
+            Assert-True (Test-Path -LiteralPath $two) 'nothing refused was deleted'
+            Assert-Equal $true ([PitCrew.SafeDelete]::Delete($two, $rootFinal, (Get-Date).AddHours(-1))) 'local: older than an hour ago'
+        } finally { & cmd.exe /c rd /s /q "\\?\$dir" }
+    }
+
+    Test-Case 'cleanup walk: a folder swapped for a junction after it was queued is not walked' {
+        # The walk hands each item out as soon as its folder is listed, before it lists a subfolder:
+        # "sub" is swapped for a junction right then, between being queued and being listed
+        $tree = Join-Path $script:ClBase 'walk'
+        $outside = Join-Path $script:ClBase 'walk-outside'
+        $sub = Join-Path $tree 'sub'
+        New-Item -ItemType Directory -Force -Path (Join-Path $sub 'deeper'), $outside | Out-Null
+        Set-Content -LiteralPath (Join-Path $sub 'deeper\mine.txt') -Value 'x'
+        Set-Content -LiteralPath (Join-Path $outside 'precious.txt') -Value 'keep'
+        try {
+            $seen = @(Get-PcFolderTree $tree | ForEach-Object {
+                    if ($_.FullName -eq $sub) {
+                        [IO.Directory]::Move($sub, "$sub-real")
+                        & cmd.exe /c mklink /J $sub $outside | Out-Null
+                    }
+                    $_.FullName
+                })
+            Assert-True (Test-Path -LiteralPath (Join-Path $sub 'precious.txt')) 'swapped while the walk ran'
+            Assert-Equal $sub ($seen -join '|') 'nothing behind the junction listed'
+            # A folder can't be renamed while it, or anything under it, is being listed
+            $moved = $null
+            [void]@(Get-PcFolderTree $tree | ForEach-Object {
+                    if ($_.FullName -eq (Join-Path "$sub-real" 'deeper')) {
+                        try { [IO.Directory]::Move("$sub-real", "$sub-moved"); $moved = $true } catch { $moved = $false }
+                    }
+                })
+            Assert-Equal $false $moved 'a folder being walked stays where it is'
+            # Nor is a folder reached through a junction walked when asked for directly
+            Assert-Equal 0 @(Get-PcFolderTree $sub).Count 'the junction itself'
+            & cmd.exe /c mklink /J (Join-Path $tree 'link') "$sub-real" | Out-Null
+            Assert-Equal 0 @(Get-PcFolderTree (Join-Path $tree 'link\deeper')).Count 'a folder through a junction'
+            Assert-Equal 2 @(Get-PcFolderTree "$sub-real").Count 'the real folder is walked'
+        } finally {
+            foreach ($link in $sub, (Join-Path $tree 'link')) {
+                $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
+                if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { & cmd.exe /c rmdir $link | Out-Null }
+            }
+        }
+    }
+
     Test-Case 'cleanup as administrator takes the account''s folders from HKLM, not from what the account can redirect' {
         $profileDir = Join-Path $script:ClBase 'profile'
         function script:Test-PcAdmin { $true }
