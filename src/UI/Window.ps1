@@ -2340,7 +2340,7 @@ function New-PcWindow {
         'DashBatteryRow', 'DashBatteryLabel', 'DashBatteryValue', 'DashBatteryBar',
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
-        'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText') {
+        'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight') {
         $Ui[$name] = $window.FindName($name)
     }
     foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav',
@@ -2461,6 +2461,15 @@ function New-PcWindow {
         $Ui.StatusText.Text = Get-PcText 'status.cancelling'
     })
     $Ui.GameChip.Add_Click({ $Ui.Nav.SelectedItem = $Ui.NavGamemode })
+    # About: two columns side by side when wide, one under the other when narrow
+    $Ui.AboutColumns.Add_SizeChanged({
+        param($s, $e)
+        $wide = $e.NewSize.Width -ge 980
+        $Ui.AboutColumns.ColumnDefinitions[1].Width = New-Object System.Windows.GridLength ($(if ($wide) { 14 } else { 0 }))
+        $Ui.AboutColumns.ColumnDefinitions[2].Width = New-Object System.Windows.GridLength ($(if ($wide) { 1 } else { 0 })), ([System.Windows.GridUnitType]::Star)
+        [System.Windows.Controls.Grid]::SetColumn($Ui.AboutRight, $(if ($wide) { 2 } else { 0 }))
+        [System.Windows.Controls.Grid]::SetRow($Ui.AboutRight, $(if ($wide) { 0 } else { 1 }))
+    })
     # Four shortcuts in a row when there is room, two otherwise
     $Ui.DashShortcuts.Add_SizeChanged({
         param($s, $e)

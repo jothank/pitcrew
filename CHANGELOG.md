@@ -7,7 +7,8 @@
   System, PitCrew), rounded cards with a colored stripe when something needs a look, and pages that
   slide in (off when Windows animations are off). The dashboard puts the PC's name on top with
   three numbers beside it, a "Right now" card with processor, memory, drive and battery measured
-  every two seconds, the automatic analysis and shortcuts to the new pages.
+  every two seconds, the automatic analysis and shortcuts to the new pages. The About page fills
+  the window, in two columns when it is wide, and lists every page.
 - **Quick search (Ctrl+K):** finds a page or a setting by name, accents and case aside, and opens
   it (a setting opens its page with the list narrowed to it). It only opens pages: nothing is
   applied from it.

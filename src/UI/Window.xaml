@@ -785,7 +785,7 @@
             <!-- Health (src\Modules\Health.ps1): what Windows kept over time, as bars; the cards follow in Items -->
             <ItemsControl x:Name="HealthCharts" Focusable="False" ItemTemplate="{StaticResource ChartCard}" Visibility="Collapsed"/>
             <!-- About page: filled by Show-PcAbout; links come from $script:PcLinks -->
-            <StackPanel x:Name="AboutPanel" Visibility="Collapsed" MaxWidth="880" HorizontalAlignment="Left" Margin="0,0,0,8">
+            <StackPanel x:Name="AboutPanel" Visibility="Collapsed" Margin="0,0,0,8">
               <Border Background="{DynamicResource Hero}" CornerRadius="16" Margin="0,0,0,14">
                 <Grid>
                   <Border CornerRadius="16" Background="{DynamicResource Glow}" OpacityMask="{StaticResource CornerGlowMask}" IsHitTestVisible="False"/>
@@ -807,95 +807,103 @@
                 <TextBlock x:Name="AboutBeta" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
               </Border>
 
-              <Border Style="{StaticResource AboutCard}">
-                <StackPanel>
-                  <TextBlock x:Name="AboutWhatTitle" Style="{StaticResource AboutHeading}"/>
-                  <TextBlock x:Name="AboutWhat" Style="{StaticResource AboutBody}"/>
-                  <TextBlock x:Name="AboutFeaturesTitle" Style="{StaticResource AboutHeading}" Margin="0,16,0,6"/>
-                  <ItemsControl x:Name="AboutFeatures" Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <DockPanel Margin="0,0,0,4">
-                          <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="2,7,10,0" VerticalAlignment="Top"/>
-                          <TextBlock Text="{Binding}" Style="{StaticResource AboutBody}"/>
-                        </DockPanel>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBlock x:Name="AboutGoalTitle" Style="{StaticResource AboutHeading}" Margin="0,12,0,6"/>
-                  <TextBlock x:Name="AboutGoal" Style="{StaticResource AboutBody}"/>
-                </StackPanel>
-              </Border>
-
-              <Border Style="{StaticResource AboutCard}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Left" Width="52" Height="52" CornerRadius="26" Background="{DynamicResource Hero}" Margin="0,2,16,0" VerticalAlignment="Top">
-                    <TextBlock Text="JC" Foreground="{DynamicResource AccentText}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <!-- Two columns side by side when the window is wide (Update-PcAboutColumns), one under the other when not -->
+              <Grid x:Name="AboutColumns">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel x:Name="AboutLeft" Grid.Column="0">
+                  <Border Style="{StaticResource AboutCard}">
+                    <StackPanel>
+                      <TextBlock x:Name="AboutWhatTitle" Style="{StaticResource AboutHeading}"/>
+                      <TextBlock x:Name="AboutWhat" Style="{StaticResource AboutBody}"/>
+                      <TextBlock x:Name="AboutFeaturesTitle" Style="{StaticResource AboutHeading}" Margin="0,16,0,6"/>
+                      <ItemsControl x:Name="AboutFeatures" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <DockPanel Margin="0,0,0,4">
+                              <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="2,7,10,0" VerticalAlignment="Top"/>
+                              <TextBlock Text="{Binding}" Style="{StaticResource AboutBody}"/>
+                            </DockPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock x:Name="AboutGoalTitle" Style="{StaticResource AboutHeading}" Margin="0,12,0,6"/>
+                      <TextBlock x:Name="AboutGoal" Style="{StaticResource AboutBody}"/>
+                    </StackPanel>
                   </Border>
-                  <StackPanel>
-                    <TextBlock x:Name="AboutAuthorTitle" Foreground="{DynamicResource Muted}" FontSize="12"/>
-                    <TextBlock Text="Jonathan Costa" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-                    <TextBlock x:Name="AboutAuthorBio" Style="{StaticResource AboutBody}" Margin="0,6,0,10"/>
-                    <TextBlock Style="{StaticResource AboutBody}">
-                      <Run Text="GitHub" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-                      <Hyperlink x:Name="LinkGitHub" Foreground="{DynamicResource Link}"><Run x:Name="LinkGitHubText"/></Hyperlink>
-                    </TextBlock>
-                    <TextBlock Style="{StaticResource AboutBody}">
-                      <Run Text="LinkedIn" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-                      <Hyperlink x:Name="LinkLinkedIn" Foreground="{DynamicResource Link}"><Run x:Name="LinkLinkedInText"/></Hyperlink>
-                    </TextBlock>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-
-              <!-- Donations by Pix: the QR code stays black on white in both themes so bank apps can read it -->
-              <Border x:Name="SupportCard" Style="{StaticResource AboutCard}" Visibility="Collapsed">
-                <DockPanel>
-                  <Border x:Name="PixQrFrame" DockPanel.Dock="Left" Background="White" CornerRadius="8" Padding="4" Margin="0,0,18,0" VerticalAlignment="Top">
-                    <Image x:Name="PixQr" Width="171" Height="171" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                </StackPanel>
+                <StackPanel x:Name="AboutRight" Grid.Column="2">
+                  <Border Style="{StaticResource AboutCard}">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Left" Width="52" Height="52" CornerRadius="26" Background="{DynamicResource Hero}" Margin="0,2,16,0" VerticalAlignment="Top">
+                        <TextBlock Text="JC" Foreground="{DynamicResource AccentText}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel>
+                        <TextBlock x:Name="AboutAuthorTitle" Foreground="{DynamicResource Muted}" FontSize="12"/>
+                        <TextBlock Text="Jonathan Costa" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                        <TextBlock x:Name="AboutAuthorBio" Style="{StaticResource AboutBody}" Margin="0,6,0,10"/>
+                        <TextBlock Style="{StaticResource AboutBody}">
+                          <Run Text="GitHub" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                          <Hyperlink x:Name="LinkGitHub" Foreground="{DynamicResource Link}"><Run x:Name="LinkGitHubText"/></Hyperlink>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource AboutBody}">
+                          <Run Text="LinkedIn" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                          <Hyperlink x:Name="LinkLinkedIn" Foreground="{DynamicResource Link}"><Run x:Name="LinkLinkedInText"/></Hyperlink>
+                        </TextBlock>
+                      </StackPanel>
+                    </DockPanel>
                   </Border>
-                  <StackPanel>
-                    <TextBlock x:Name="SupportTitle" Style="{StaticResource AboutHeading}"/>
-                    <TextBlock x:Name="SupportText" Style="{StaticResource AboutBody}"/>
-                    <TextBlock x:Name="PixKeyLabel" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,10,0,2"/>
-                    <TextBox x:Name="PixKey" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" FontFamily="Consolas" FontSize="13"/>
-                    <WrapPanel Margin="0,10,0,0">
-                      <Button x:Name="CopyPixKey" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,8,6"/>
-                      <Button x:Name="CopyPixCode" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,8,6"/>
-                    </WrapPanel>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
 
-              <!-- New-version check: asked once when the window first opens, changeable here -->
-              <Border Style="{StaticResource AboutCard}">
-                <StackPanel>
-                  <TextBlock x:Name="UpdateTitle" Style="{StaticResource AboutHeading}"/>
-                  <CheckBox x:Name="UpdateAuto" Margin="0,4,0,0">
-                    <TextBlock x:Name="UpdateAutoText" Style="{StaticResource AboutBody}"/>
-                  </CheckBox>
-                  <WrapPanel Margin="0,10,0,0">
-                    <Button x:Name="UpdateCheckNow" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="UpdateStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                  </WrapPanel>
-                </StackPanel>
-              </Border>
+                  <!-- Donations by Pix: the QR code stays black on white in both themes so bank apps can read it -->
+                  <Border x:Name="SupportCard" Style="{StaticResource AboutCard}" Visibility="Collapsed">
+                    <DockPanel>
+                      <Border x:Name="PixQrFrame" DockPanel.Dock="Left" Background="White" CornerRadius="8" Padding="4" Margin="0,0,18,0" VerticalAlignment="Top">
+                        <Image x:Name="PixQr" Width="171" Height="171" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                      </Border>
+                      <StackPanel>
+                        <TextBlock x:Name="SupportTitle" Style="{StaticResource AboutHeading}"/>
+                        <TextBlock x:Name="SupportText" Style="{StaticResource AboutBody}"/>
+                        <TextBlock x:Name="PixKeyLabel" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,10,0,2"/>
+                        <TextBox x:Name="PixKey" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" FontFamily="Consolas" FontSize="13"/>
+                        <WrapPanel Margin="0,10,0,0">
+                          <Button x:Name="CopyPixKey" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,8,6"/>
+                          <Button x:Name="CopyPixCode" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,8,6"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
 
-              <Border Style="{StaticResource AboutCard}">
-                <StackPanel>
-                  <TextBlock x:Name="AboutProjectTitle" Style="{StaticResource AboutHeading}"/>
-                  <TextBlock Style="{StaticResource AboutBody}">
-                    <Run x:Name="AboutRepoText"/>
-                    <Hyperlink x:Name="LinkRepo" Foreground="{DynamicResource Link}"><Run x:Name="LinkRepoText"/></Hyperlink>
-                  </TextBlock>
-                  <TextBlock Style="{StaticResource AboutBody}" Margin="0,2,0,0">
-                    <Hyperlink x:Name="LinkIssues" Foreground="{DynamicResource Link}"><Run x:Name="LinkIssuesText"/></Hyperlink>
-                  </TextBlock>
-                  <TextBlock x:Name="AboutCredits" Style="{StaticResource AboutNote}"/>
-                  <TextBlock x:Name="AboutTranslations" Style="{StaticResource AboutNote}"/>
-                  <TextBlock x:Name="AboutDataDir" Style="{StaticResource AboutNote}"/>
+                  <!-- New-version check: asked once when the window first opens, changeable here -->
+                  <Border Style="{StaticResource AboutCard}">
+                    <StackPanel>
+                      <TextBlock x:Name="UpdateTitle" Style="{StaticResource AboutHeading}"/>
+                      <CheckBox x:Name="UpdateAuto" Margin="0,4,0,0">
+                        <TextBlock x:Name="UpdateAutoText" Style="{StaticResource AboutBody}"/>
+                      </CheckBox>
+                      <WrapPanel Margin="0,10,0,0">
+                        <Button x:Name="UpdateCheckNow" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="UpdateStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                      </WrapPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <Border Style="{StaticResource AboutCard}">
+                    <StackPanel>
+                      <TextBlock x:Name="AboutProjectTitle" Style="{StaticResource AboutHeading}"/>
+                      <TextBlock Style="{StaticResource AboutBody}">
+                        <Run x:Name="AboutRepoText"/>
+                        <Hyperlink x:Name="LinkRepo" Foreground="{DynamicResource Link}"><Run x:Name="LinkRepoText"/></Hyperlink>
+                      </TextBlock>
+                      <TextBlock Style="{StaticResource AboutBody}" Margin="0,2,0,0">
+                        <Hyperlink x:Name="LinkIssues" Foreground="{DynamicResource Link}"><Run x:Name="LinkIssuesText"/></Hyperlink>
+                      </TextBlock>
+                      <TextBlock x:Name="AboutCredits" Style="{StaticResource AboutNote}"/>
+                      <TextBlock x:Name="AboutTranslations" Style="{StaticResource AboutNote}"/>
+                      <TextBlock x:Name="AboutDataDir" Style="{StaticResource AboutNote}"/>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
-              </Border>
+              </Grid>
             </StackPanel>
             <ItemsControl x:Name="Items" ItemTemplate="{StaticResource ItemCard}"/>
             <Border x:Name="EmptyBox" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,16" Margin="0,0,0,10"
