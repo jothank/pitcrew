@@ -1,16 +1,15 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PitCrew" Width="1120" Height="760" MinWidth="900" MinHeight="580"
+        Title="PitCrew" Width="1180" Height="800" MinWidth="940" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}"
-        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <!--THEME-->
       </ResourceDictionary.MergedDictionaries>
 
-      <!-- The navigation list keeps its dark background while a job runs (the default template
-           turns a disabled list white) -->
+      <!-- The navigation keeps its look while a job runs (the default template turns a disabled list white) -->
       <Style x:Key="NavList" TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -29,50 +28,87 @@
       </Style>
 
       <Style x:Key="NavItem" TargetType="ListBoxItem">
-        <Setter Property="Foreground" Value="{DynamicResource SidebarText}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Body}"/>
         <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="ListBoxItem">
-              <Border x:Name="Bg" Background="Transparent" Padding="18,8" Margin="8,1" CornerRadius="6">
+              <Border x:Name="Bg" Background="Transparent" Padding="10,6" Margin="10,1" CornerRadius="10" BorderThickness="1" BorderBrush="Transparent">
                 <Grid>
-                  <Border x:Name="Bar" Width="3" HorizontalAlignment="Left" Margin="-12,0,0,0" Background="{DynamicResource Accent}" Visibility="Collapsed" CornerRadius="2"/>
+                  <Border x:Name="Bar" Width="3" Height="16" HorizontalAlignment="Left" Margin="-10,0,0,0" Background="{DynamicResource Accent}" Visibility="Collapsed" CornerRadius="2"/>
                   <ContentPresenter/>
                 </Grid>
               </Border>
               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavHover}"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceAlt}"/></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource LineStrong}"/></Trigger>
                 <Trigger Property="IsSelected" Value="True">
-                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavSelected}"/>
+                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentSoft}"/>
                   <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
-                  <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+                  <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                  <Setter Property="FontWeight" Value="SemiBold"/>
                 </Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>
           </Setter.Value>
         </Setter>
       </Style>
-
-      <Style x:Key="SidebarBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-        <Setter Property="Background" Value="{DynamicResource SidebarInput}"/>
-        <Setter Property="Foreground" Value="{DynamicResource SidebarText}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource NavSelected}"/>
-        <Setter Property="Margin" Value="0,6,0,0"/>
+      <!-- A group title between the pages: never selected or focused -->
+      <Style x:Key="NavHeader" TargetType="ListBoxItem">
+        <Setter Property="IsEnabled" Value="False"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+              <ContentPresenter Margin="22,12,10,3"/>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="NavGroup" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Faint}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+      </Style>
+      <Style x:Key="NavIcon" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="NavText" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
       </Style>
 
+      <Style x:Key="TopBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="Background" Value="{DynamicResource Surface}"/>
+        <Setter Property="Margin" Value="8,0,0,0"/>
+        <Setter Property="MinWidth" Value="130"/>
+      </Style>
+
+      <!-- Panels: rounded glass cards on the page ground -->
       <Style x:Key="AboutCard" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Surface}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="8"/>
-        <Setter Property="Padding" Value="18,16"/>
-        <Setter Property="Margin" Value="0,0,0,12"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="20,18"/>
+        <Setter Property="Margin" Value="0,0,0,14"/>
       </Style>
       <Style x:Key="AboutHeading" TargetType="TextBlock">
         <Setter Property="FontSize" Value="15"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-        <Setter Property="Margin" Value="0,0,0,6"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
       </Style>
       <Style x:Key="AboutBody" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Body}"/>
@@ -85,13 +121,36 @@
         <Setter Property="LineHeight" Value="18"/>
         <Setter Property="Margin" Value="0,10,0,0"/>
       </Style>
+      <Style x:Key="BigNumber" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      </Style>
+
+      <!-- One live measure on the dashboard: icon, label, value and a meter -->
+      <Style x:Key="MeterLabel" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Body}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+      <Style x:Key="MeterValue" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+      <Style x:Key="MeterIcon" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+        <Setter Property="Width" Value="26"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
 
       <!-- Dashboard: one fact per line (label, value) and number tiles; both bind PitCrew.ListItem
            (Title = label, Detail = value or note, Badge = the number) -->
       <DataTemplate x:Key="FactRow">
-        <Grid Margin="0,3">
+        <Grid Margin="0,4">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="200"/>
+            <ColumnDefinition Width="190"/>
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
           <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,12,0"/>
@@ -99,9 +158,9 @@
         </Grid>
       </DataTemplate>
       <DataTemplate x:Key="StatTile">
-        <Border Width="180" MinHeight="92" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,10">
+        <Border Width="186" MinHeight="96" Background="{DynamicResource SurfaceAlt}" CornerRadius="12" Padding="16,12" Margin="0,0,10,10">
           <StackPanel>
-            <TextBlock Text="{Binding Badge}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+            <TextBlock Text="{Binding Badge}" Style="{StaticResource BigNumber}" FontSize="26"/>
             <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Body}" TextWrapping="Wrap" Margin="0,2,0,0"/>
             <TextBlock x:Name="Note" Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Faint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
           </StackPanel>
@@ -112,45 +171,65 @@
           </DataTrigger>
         </DataTemplate.Triggers>
       </DataTemplate>
+      <!-- A big number in the dashboard header (Badge = number, Title = what it counts) -->
+      <DataTemplate x:Key="HeroStat">
+        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Padding="18,0,4,0" Margin="14,0,0,0">
+          <StackPanel>
+            <TextBlock Text="{Binding Badge}" Style="{StaticResource BigNumber}" FontSize="26"/>
+            <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Muted}" FontSize="12" MaxWidth="150" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </DataTemplate>
 
       <!-- A profile the automatic analysis can use (PitCrew.ListItem: Title, Detail, IsSelected) -->
       <DataTemplate x:Key="ProfileOption">
-        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,4">
-          <StackPanel Margin="2,0,0,0">
-            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-          </StackPanel>
-        </CheckBox>
+        <Border x:Name="Frame" Background="{DynamicResource SurfaceAlt}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,8">
+          <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}">
+            <StackPanel Margin="2,0,0,0">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+              <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+            </StackPanel>
+          </CheckBox>
+        </Border>
+        <DataTemplate.Triggers>
+          <DataTrigger Binding="{Binding IsSelected}" Value="True">
+            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter TargetName="Frame" Property="Background" Value="{DynamicResource AccentSoft}"/>
+          </DataTrigger>
+        </DataTemplate.Triggers>
       </DataTemplate>
 
       <Style x:Key="Pill" TargetType="Border">
         <Setter Property="CornerRadius" Value="10"/>
         <Setter Property="Padding" Value="8,2"/>
-        <Setter Property="Margin" Value="6,0,0,0"/>
+        <Setter Property="Margin" Value="8,0,0,0"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
       </Style>
 
+      <!-- One card in a list. A warning or a problem gets a colored stripe on the left -->
       <DataTemplate x:Key="ItemCard">
-        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,0,0,8">
+        <Border x:Name="Card" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,10">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <CheckBox x:Name="Pick" Grid.Column="0" VerticalAlignment="Top" Margin="0,2,12,0"
+            <Border x:Name="Stripe" Grid.Column="0" Width="3" CornerRadius="2" Margin="-8,1,11,1" Visibility="Collapsed"/>
+            <CheckBox x:Name="Pick" Grid.Column="1" VerticalAlignment="Top" Margin="0,2,14,0"
                       IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding IsEnabled}"/>
-            <StackPanel Grid.Column="1">
+            <StackPanel Grid.Column="2">
               <DockPanel LastChildFill="False">
                 <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
                 <Border x:Name="BadgePill" DockPanel.Dock="Left" Style="{StaticResource Pill}" Background="{DynamicResource PillBg}">
-                  <TextBlock x:Name="BadgeText" Text="{Binding Badge}" FontSize="11" Foreground="{DynamicResource PillText}"/>
+                  <TextBlock x:Name="BadgeText" Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PillText}"/>
                 </Border>
                 <Border x:Name="TagPill" DockPanel.Dock="Left" Style="{StaticResource Pill}" Background="{DynamicResource PillBg}">
                   <TextBlock x:Name="TagText" Text="{Binding Tag}" FontSize="11" Foreground="{DynamicResource PillText}"/>
                 </Border>
               </DockPanel>
-              <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-              <DockPanel x:Name="MetaRow" LastChildFill="False" Margin="0,4,0,0">
+              <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="19"/>
+              <DockPanel x:Name="MetaRow" LastChildFill="False" Margin="0,5,0,0">
                 <TextBlock DockPanel.Dock="Left" Text="{Binding Meta}" FontSize="11.5" Foreground="{DynamicResource Faint}"/>
                 <TextBlock x:Name="LinkBlock" DockPanel.Dock="Left" FontSize="11.5" Margin="10,0,0,0">
                   <Hyperlink NavigateUri="{Binding Link}" Foreground="{DynamicResource Link}"><Run Text="{Binding LinkText}"/></Hyperlink>
@@ -160,6 +239,13 @@
           </Grid>
         </Border>
         <DataTemplate.Triggers>
+          <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+            <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceHover}"/>
+            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+          </Trigger>
+          <DataTrigger Binding="{Binding IsSelected}" Value="True">
+            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+          </DataTrigger>
           <DataTrigger Binding="{Binding BadgeKind}" Value="good">
             <Setter TargetName="BadgePill" Property="Background" Value="{DynamicResource GoodBg}"/>
             <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource GoodText}"/>
@@ -167,10 +253,14 @@
           <DataTrigger Binding="{Binding BadgeKind}" Value="warn">
             <Setter TargetName="BadgePill" Property="Background" Value="{DynamicResource WarnBg}"/>
             <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource WarnText}"/>
+            <Setter TargetName="Stripe" Property="Background" Value="{DynamicResource Warn}"/>
+            <Setter TargetName="Stripe" Property="Visibility" Value="Visible"/>
           </DataTrigger>
           <DataTrigger Binding="{Binding BadgeKind}" Value="bad">
             <Setter TargetName="BadgePill" Property="Background" Value="{DynamicResource BadBg}"/>
             <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource BadText}"/>
+            <Setter TargetName="Stripe" Property="Background" Value="{DynamicResource Bad}"/>
+            <Setter TargetName="Stripe" Property="Visibility" Value="Visible"/>
           </DataTrigger>
           <DataTrigger Binding="{Binding TagKind}" Value="warn">
             <Setter TargetName="TagPill" Property="Background" Value="{DynamicResource WarnBg}"/>
@@ -205,48 +295,68 @@
         </DataTemplate.Triggers>
       </DataTemplate>
 
+      <!-- Soft colored light behind the content; a radial mask shapes a plain theme color into a glow -->
+      <!-- The same light from the top right corner of a card, inside its rounded edge -->
+      <RadialGradientBrush x:Key="CornerGlowMask" Center="1,0" GradientOrigin="1,0" RadiusX="0.75" RadiusY="1.3">
+        <GradientStop Color="Black" Offset="0"/>
+        <GradientStop Color="Transparent" Offset="1"/>
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="GlowMask">
+        <GradientStop Color="Black" Offset="0"/>
+        <GradientStop Color="Transparent" Offset="1"/>
+      </RadialGradientBrush>
     </ResourceDictionary>
   </Window.Resources>
 
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="230"/>
+      <ColumnDefinition Width="256"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
 
-    <!-- Navigation -->
-    <Border Grid.Column="0" Background="{DynamicResource Sidebar}">
+    <Border Grid.ColumnSpan="2" Width="900" Height="620" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-260,-320,0,0"
+            Background="{DynamicResource Glow}" OpacityMask="{StaticResource GlowMask}" IsHitTestVisible="False"/>
+    <Border Grid.ColumnSpan="2" Width="980" Height="700" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-360,-380"
+            Background="{DynamicResource Glow2}" OpacityMask="{StaticResource GlowMask}" IsHitTestVisible="False"/>
+
+    <!-- Navigation: a floating panel -->
+    <Border Grid.Column="0" Margin="14,14,0,14" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="18">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Margin="22,22,22,14">
+        <StackPanel DockPanel.Dock="Top" Margin="20,20,18,8">
           <StackPanel Orientation="Horizontal">
-            <Image x:Name="LogoImage" Width="28" Height="28" Margin="0,0,10,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
-            <TextBlock Text="PitCrew" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center"/>
+            <Image x:Name="LogoImage" Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock Text="PitCrew" FontFamily="{StaticResource DisplayFont}" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock x:Name="Tagline" Foreground="{DynamicResource SidebarFaint}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Tagline" Foreground="{DynamicResource Faint}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"/>
         </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Margin="22,10,22,18">
-          <TextBlock x:Name="ModeText" Foreground="{DynamicResource SidebarFaint}" FontSize="11.5" TextWrapping="Wrap"/>
-          <ComboBox x:Name="LanguageBox" Style="{StaticResource SidebarBox}"/>
-          <ComboBox x:Name="ThemeBox" Style="{StaticResource SidebarBox}"/>
-        </StackPanel>
-        <ListBox x:Name="Nav" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}" FontSize="14">
-          <ListBoxItem x:Name="NavDashboard" Tag="dashboard"/>
-          <ListBoxItem x:Name="NavAnalysis" Tag="analysis"/>
-          <ListBoxItem x:Name="NavPerformance" Tag="performance"/>
-          <ListBoxItem x:Name="NavPrivacy" Tag="privacy"/>
-          <ListBoxItem x:Name="NavExplorer" Tag="explorer"/>
-          <ListBoxItem x:Name="NavStartup" Tag="startup"/>
-          <ListBoxItem x:Name="NavCleanup" Tag="cleanup"/>
-          <ListBoxItem x:Name="NavMemory" Tag="memory"/>
-          <ListBoxItem x:Name="NavMaintenance" Tag="maintenance"/>
-          <ListBoxItem x:Name="NavApps" Tag="apps"/>
-          <ListBoxItem x:Name="NavUpdates" Tag="updates"/>
-          <ListBoxItem x:Name="NavDrivers" Tag="drivers"/>
-          <ListBoxItem x:Name="NavDevices" Tag="devices"/>
-          <ListBoxItem x:Name="NavSecurity" Tag="security"/>
-          <ListBoxItem x:Name="NavRestore" Tag="restore"/>
-          <ListBoxItem x:Name="NavHistory" Tag="history"/>
-          <ListBoxItem x:Name="NavAbout" Tag="about"/>
+        <Border DockPanel.Dock="Bottom" Margin="14,6,14,14" Background="{DynamicResource SurfaceAlt}" CornerRadius="10" Padding="10,8">
+          <DockPanel>
+            <Ellipse x:Name="ModeDot" DockPanel.Dock="Left" Width="8" Height="8" Margin="2,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Warn}"/>
+            <TextBlock x:Name="ModeText" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
+        <ListBox x:Name="Nav" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}">
+          <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupStart" Style="{StaticResource NavGroup}"/></ListBoxItem>
+          <ListBoxItem x:Name="NavDashboard" Tag="dashboard"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE80F;"/><TextBlock x:Name="NavDashboardText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavAnalysis" Tag="analysis"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE945;"/><TextBlock x:Name="NavAnalysisText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupOptimize" Style="{StaticResource NavGroup}"/></ListBoxItem>
+          <ListBoxItem x:Name="NavPerformance" Tag="performance"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEC4A;"/><TextBlock x:Name="NavPerformanceText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavPrivacy" Tag="privacy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE890;"/><TextBlock x:Name="NavPrivacyText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavExplorer" Tag="explorer"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEC50;"/><TextBlock x:Name="NavExplorerText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavStartup" Tag="startup"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7E8;"/><TextBlock x:Name="NavStartupText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavCleanup" Tag="cleanup"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE74D;"/><TextBlock x:Name="NavCleanupText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavMemory" Tag="memory"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE964;"/><TextBlock x:Name="NavMemoryText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupSystem" Style="{StaticResource NavGroup}"/></ListBoxItem>
+          <ListBoxItem x:Name="NavMaintenance" Tag="maintenance"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE90F;"/><TextBlock x:Name="NavMaintenanceText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavApps" Tag="apps"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE74C;"/><TextBlock x:Name="NavAppsText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavUpdates" Tag="updates"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE895;"/><TextBlock x:Name="NavUpdatesText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavDrivers" Tag="drivers"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE950;"/><TextBlock x:Name="NavDriversText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavDevices" Tag="devices"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE772;"/><TextBlock x:Name="NavDevicesText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavSecurity" Tag="security"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEA18;"/><TextBlock x:Name="NavSecurityText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupPitCrew" Style="{StaticResource NavGroup}"/></ListBoxItem>
+          <ListBoxItem x:Name="NavRestore" Tag="restore"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE777;"/><TextBlock x:Name="NavRestoreText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavHistory" Tag="history"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE81C;"/><TextBlock x:Name="NavHistoryText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavAbout" Tag="about"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE946;"/><TextBlock x:Name="NavAboutText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
         </ListBox>
       </DockPanel>
     </Border>
@@ -256,25 +366,61 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
         <RowDefinition Height="*"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
 
-      <DockPanel Grid.Row="0" Margin="32,24,32,10">
-        <Button x:Name="RefreshButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" VerticalAlignment="Top" Visibility="Collapsed"/>
-        <StackPanel>
-          <TextBlock x:Name="PageTitle" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-          <TextBlock x:Name="PageIntro" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-        </StackPanel>
+      <!-- Top bar: quick search (Ctrl+K), language and theme -->
+      <DockPanel Grid.Row="0" Margin="28,18,28,0">
+        <ComboBox x:Name="ThemeBox" DockPanel.Dock="Right" Style="{StaticResource TopBox}"/>
+        <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" Style="{StaticResource TopBox}"/>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="400"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Button x:Name="QuickSearch" Cursor="IBeam" Focusable="True">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Frame" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="12,8">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Background="{DynamicResource SurfaceAlt}" CornerRadius="6" Padding="7,1" VerticalAlignment="Center">
+                    <TextBlock Text="Ctrl K" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                  </Border>
+                  <TextBlock DockPanel.Dock="Left" Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource LineStrong}"/></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+          <TextBlock x:Name="QuickSearchText" Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis"/>
+        </Button>
+        </Grid>
       </DockPanel>
 
-      <StackPanel Grid.Row="1">
-        <Border x:Name="Banner" Margin="32,0,32,10" Padding="12,8" CornerRadius="6"
+      <DockPanel Grid.Row="1" Margin="30,22,30,12">
+        <Button x:Name="RefreshButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" VerticalAlignment="Top" Visibility="Collapsed"/>
+        <!-- On the dashboard the PC's name is the title and three numbers follow it, on the next line when it is long -->
+        <WrapPanel>
+          <StackPanel Margin="0,0,24,0" VerticalAlignment="Center" MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=WrapPanel}}">
+            <TextBlock x:Name="PageTitle" FontFamily="{StaticResource DisplayFont}" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="PageIntro" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0" MaxWidth="780" HorizontalAlignment="Left" LineHeight="19"/>
+          </StackPanel>
+          <ItemsControl x:Name="DashHeroStats" ItemTemplate="{StaticResource HeroStat}" Focusable="False" VerticalAlignment="Center" Margin="-14,6,0,0" Visibility="Collapsed">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </WrapPanel>
+      </DockPanel>
+
+      <StackPanel Grid.Row="2">
+        <Border x:Name="Banner" Margin="30,0,30,10" Padding="14,9" CornerRadius="12"
                 Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1" Visibility="Collapsed">
           <TextBlock x:Name="BannerText" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
         </Border>
         <!-- A newer release is out (src\Core\Update.ps1); the link opens its page on GitHub -->
-        <Border x:Name="UpdateBar" Margin="32,0,32,10" Padding="12,8" CornerRadius="6" Background="{DynamicResource InfoBg}" Visibility="Collapsed">
+        <Border x:Name="UpdateBar" Margin="30,0,30,10" Padding="14,9" CornerRadius="12" Background="{DynamicResource InfoBg}" Visibility="Collapsed">
           <TextBlock Foreground="{DynamicResource InfoText}" TextWrapping="Wrap">
             <Run x:Name="UpdateText"/>
             <Hyperlink x:Name="UpdateLink" Foreground="{DynamicResource Link}" FontWeight="SemiBold"><Run x:Name="UpdateLinkText"/></Hyperlink>
@@ -282,57 +428,92 @@
         </Border>
       </StackPanel>
 
-      <Grid Grid.Row="2">
+      <!-- Everything below the header slides in when the page changes (Show-PcPage) -->
+      <Grid Grid.Row="3" x:Name="PageHost">
+        <Grid.RenderTransform><TranslateTransform x:Name="PageShift"/></Grid.RenderTransform>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <!-- Search, status filter, quick selection, presets and profile: on long list pages only -->
-        <WrapPanel x:Name="FilterBar" Grid.Row="0" Margin="32,0,32,4" Visibility="Collapsed">
-          <Grid Width="220" Margin="0,0,10,8">
-            <TextBox x:Name="SearchBox" Padding="8,5" VerticalContentAlignment="Center"/>
-            <TextBlock x:Name="SearchHint" Margin="11,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Faint}" IsHitTestVisible="False"/>
+        <WrapPanel x:Name="FilterBar" Grid.Row="0" Margin="30,0,30,4" Visibility="Collapsed">
+          <Grid Width="230" Margin="0,0,10,8">
+            <TextBox x:Name="SearchBox" Padding="10,7" VerticalContentAlignment="Center"/>
+            <TextBlock x:Name="SearchHint" Margin="13,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Faint}" IsHitTestVisible="False"/>
           </Grid>
           <ComboBox x:Name="StatusFilter" Width="190" Margin="0,0,10,8"/>
           <Button x:Name="SelectVisible" Style="{StaticResource LinkButton}" Margin="0,0,2,8"/>
           <Button x:Name="ClearSelection" Style="{StaticResource LinkButton}" Margin="0,0,10,8"/>
           <ComboBox x:Name="PresetBox" Width="190" Margin="0,0,10,8"/>
-          <Button x:Name="ExportProfile" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,0,8"/>
+          <Button x:Name="ExportProfile" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,0,8"/>
         </WrapPanel>
-        <ScrollViewer Grid.Row="1" x:Name="ListScroll" Padding="32,4,32,8" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="1" x:Name="ListScroll" Padding="30,4,30,8" VerticalScrollBarVisibility="Auto">
           <StackPanel>
-            <ProgressBar x:Name="MemoryBar" Height="10" Minimum="0" Maximum="100" Margin="0,0,0,10" Visibility="Collapsed"
-                         Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0"/>
-            <TextBlock x:Name="PageInfo" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
+            <ProgressBar x:Name="MemoryBar" Style="{StaticResource Meter}" Height="10" Margin="0,0,0,12" Visibility="Collapsed"/>
+            <Border x:Name="PageInfoBox" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,12"
+                    Visibility="Collapsed">
+              <TextBlock x:Name="PageInfo" Foreground="{DynamicResource Body}" TextWrapping="Wrap" LineHeight="20" Visibility="Collapsed"/>
+            </Border>
             <!-- Dashboard: filled by Show-PcDashboard from src\Modules\Dashboard.ps1; the before/now cards
                  that follow are the Items list below -->
             <StackPanel x:Name="DashboardPanel" Visibility="Collapsed">
-              <!-- Two ways in: the automatic analysis, and the memory in use (no RAM "cleaner": docs/NOT-INCLUDED.md) -->
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="12"/>
+                  <ColumnDefinition Width="14"/>
                   <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
+                <!-- Right now: measured every two seconds while the dashboard is open (Update-PcLiveMeters) -->
                 <Border Grid.Column="0" Style="{StaticResource AboutCard}">
-                  <DockPanel>
-                    <Button x:Name="DashAnalysisButton" DockPanel.Dock="Bottom" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
-                    <StackPanel>
-                      <TextBlock x:Name="DashAnalysisTitle" Style="{StaticResource AboutHeading}"/>
-                      <TextBlock x:Name="DashAnalysisText" Style="{StaticResource AboutBody}"/>
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                      <TextBlock x:Name="DashNowNote" DockPanel.Dock="Right" Foreground="{DynamicResource Faint}" FontSize="11.5" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="DashNowTitle" Style="{StaticResource AboutHeading}" Margin="0"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,10,0,6">
+                      <TextBlock DockPanel.Dock="Left" Style="{StaticResource MeterIcon}" Text="&#xE950;"/>
+                      <TextBlock x:Name="DashCpuValue" DockPanel.Dock="Right" Style="{StaticResource MeterValue}"/>
+                      <TextBlock x:Name="DashCpuLabel" Style="{StaticResource MeterLabel}"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="DashCpuBar" Style="{StaticResource Meter}" Margin="26,0,0,0"/>
+                    <DockPanel Margin="0,14,0,6">
+                      <TextBlock DockPanel.Dock="Left" Style="{StaticResource MeterIcon}" Text="&#xE964;"/>
+                      <TextBlock x:Name="DashMemoryText" DockPanel.Dock="Right" Style="{StaticResource MeterValue}"/>
+                      <TextBlock x:Name="DashMemoryTitle" Style="{StaticResource MeterLabel}"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="DashMemoryBar" Style="{StaticResource Meter}" Margin="26,0,0,0"/>
+                    <DockPanel Margin="0,14,0,6">
+                      <TextBlock DockPanel.Dock="Left" Style="{StaticResource MeterIcon}" Text="&#xEDA2;"/>
+                      <TextBlock x:Name="DashDiskValue" DockPanel.Dock="Right" Style="{StaticResource MeterValue}"/>
+                      <TextBlock x:Name="DashDiskLabel" Style="{StaticResource MeterLabel}"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="DashDiskBar" Style="{StaticResource Meter}" Margin="26,0,0,0"/>
+                    <StackPanel x:Name="DashBatteryRow" Visibility="Collapsed">
+                      <DockPanel Margin="0,14,0,6">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource MeterIcon}" Text="&#xE83F;"/>
+                        <TextBlock x:Name="DashBatteryValue" DockPanel.Dock="Right" Style="{StaticResource MeterValue}"/>
+                        <TextBlock x:Name="DashBatteryLabel" Style="{StaticResource MeterLabel}"/>
+                      </DockPanel>
+                      <ProgressBar x:Name="DashBatteryBar" Style="{StaticResource Meter}" Margin="26,0,0,0"/>
                     </StackPanel>
-                  </DockPanel>
+                    <Button x:Name="DashMemoryButton" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="18,12,0,0"/>
+                  </StackPanel>
                 </Border>
-                <Border Grid.Column="2" Style="{StaticResource AboutCard}">
-                  <DockPanel>
-                    <Button x:Name="DashMemoryButton" DockPanel.Dock="Bottom" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
-                    <StackPanel>
-                      <TextBlock x:Name="DashMemoryTitle" Style="{StaticResource AboutHeading}"/>
-                      <ProgressBar x:Name="DashMemoryBar" Height="10" Minimum="0" Maximum="100" Margin="0,4,0,8"
-                                   Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0"/>
-                      <TextBlock x:Name="DashMemoryText" Style="{StaticResource AboutBody}"/>
-                    </StackPanel>
-                  </DockPanel>
+                <!-- The way in for people who don't know where to start -->
+                <Border Grid.Column="2" Style="{StaticResource AboutCard}" Padding="0">
+                  <Grid>
+                    <Border CornerRadius="16" Background="{DynamicResource Glow}" OpacityMask="{StaticResource CornerGlowMask}" IsHitTestVisible="False"/>
+                    <DockPanel Margin="20,18">
+                      <Button x:Name="DashAnalysisButton" DockPanel.Dock="Bottom" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,14,0,0"/>
+                      <StackPanel>
+                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoft}" HorizontalAlignment="Left" Margin="0,0,0,14">
+                          <TextBlock Text="&#xE945;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{DynamicResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock x:Name="DashAnalysisTitle" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,0,8"/>
+                        <TextBlock x:Name="DashAnalysisText" Style="{StaticResource AboutBody}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Grid>
                 </Border>
               </Grid>
               <Border Style="{StaticResource AboutCard}">
@@ -359,43 +540,46 @@
                   <TextBlock x:Name="DashTotalsNote" Style="{StaticResource AboutNote}" Margin="0,0,0,0"/>
                 </StackPanel>
               </Border>
-              <TextBlock x:Name="DashChangesTitle" Style="{StaticResource AboutHeading}" Margin="0,10,0,4"/>
-              <TextBlock x:Name="DashChangesIntro" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+              <TextBlock x:Name="DashChangesTitle" Style="{StaticResource AboutHeading}" FontSize="17" Margin="2,12,0,4"/>
+              <TextBlock x:Name="DashChangesIntro" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="2,0,0,12"/>
             </StackPanel>
             <!-- Automatic analysis (src\Modules\Analysis.ps1): profiles, the notice, then the recommendations as cards below -->
             <StackPanel x:Name="AnalysisPanel" Visibility="Collapsed">
               <Border Style="{StaticResource AboutCard}">
                 <StackPanel>
-                  <TextBlock x:Name="AnalysisProfilesTitle" Style="{StaticResource AboutHeading}"/>
+                  <TextBlock x:Name="AnalysisProfilesTitle" Style="{StaticResource AboutHeading}" Margin="0,0,0,12"/>
                   <ItemsControl x:Name="AnalysisProfiles" Focusable="False" ItemTemplate="{StaticResource ProfileOption}"/>
-                  <WrapPanel Margin="0,12,0,0">
+                  <WrapPanel Margin="0,8,0,0">
                     <Button x:Name="AnalysisRun" Style="{StaticResource PrimaryButton}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="AnalysisHint" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </WrapPanel>
                 </StackPanel>
               </Border>
-              <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,12">
+              <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
                 <TextBlock x:Name="AnalysisNotice" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap" LineHeight="19"/>
               </Border>
               <TextBlock x:Name="AnalysisSummary" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
             </StackPanel>
             <!-- About page: filled by Show-PcAbout; links come from $script:PcLinks -->
-            <StackPanel x:Name="AboutPanel" Visibility="Collapsed" MaxWidth="860" HorizontalAlignment="Left" Margin="0,0,0,8">
-              <Border Background="{DynamicResource Hero}" CornerRadius="10" Padding="22,18" Margin="0,0,0,12">
-                <DockPanel>
-                  <Image x:Name="AboutIcon" DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,18,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
-                  <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="PitCrew" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource AccentText}"/>
-                      <Border Background="{DynamicResource Accent}" CornerRadius="10" Padding="9,2" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="AboutVersion" Foreground="{DynamicResource AccentText}" FontSize="11.5" FontWeight="SemiBold"/>
-                      </Border>
+            <StackPanel x:Name="AboutPanel" Visibility="Collapsed" MaxWidth="880" HorizontalAlignment="Left" Margin="0,0,0,8">
+              <Border Background="{DynamicResource Hero}" CornerRadius="16" Margin="0,0,0,14">
+                <Grid>
+                  <Border CornerRadius="16" Background="{DynamicResource Glow}" OpacityMask="{StaticResource CornerGlowMask}" IsHitTestVisible="False"/>
+                  <DockPanel Margin="24,20">
+                    <Image x:Name="AboutIcon" DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,18,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="PitCrew" FontFamily="{StaticResource DisplayFont}" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource AccentText}"/>
+                        <Border Background="{DynamicResource Accent}" CornerRadius="10" Padding="9,2" Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock x:Name="AboutVersion" Foreground="{DynamicResource AccentText}" FontSize="11.5" FontWeight="SemiBold"/>
+                        </Border>
+                      </StackPanel>
+                      <TextBlock x:Name="AboutTagline" Foreground="{DynamicResource HeroText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     </StackPanel>
-                    <TextBlock x:Name="AboutTagline" Foreground="{DynamicResource HeroText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                  </StackPanel>
-                </DockPanel>
+                  </DockPanel>
+                </Grid>
               </Border>
-              <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,12">
+              <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
                 <TextBlock x:Name="AboutBeta" Foreground="{DynamicResource WarnText}" TextWrapping="Wrap"/>
               </Border>
 
@@ -443,7 +627,7 @@
               <!-- Donations by Pix: the QR code stays black on white in both themes so bank apps can read it -->
               <Border x:Name="SupportCard" Style="{StaticResource AboutCard}" Visibility="Collapsed">
                 <DockPanel>
-                  <Border x:Name="PixQrFrame" DockPanel.Dock="Left" Background="White" CornerRadius="6" Padding="4" Margin="0,0,18,0" VerticalAlignment="Top">
+                  <Border x:Name="PixQrFrame" DockPanel.Dock="Left" Background="White" CornerRadius="8" Padding="4" Margin="0,0,18,0" VerticalAlignment="Top">
                     <Image x:Name="PixQr" Width="171" Height="171" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                   </Border>
                   <StackPanel>
@@ -452,8 +636,8 @@
                     <TextBlock x:Name="PixKeyLabel" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,10,0,2"/>
                     <TextBox x:Name="PixKey" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" FontFamily="Consolas" FontSize="13"/>
                     <WrapPanel Margin="0,10,0,0">
-                      <Button x:Name="CopyPixKey" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"/>
-                      <Button x:Name="CopyPixCode" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,8,6"/>
+                      <Button x:Name="CopyPixKey" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,8,6"/>
+                      <Button x:Name="CopyPixCode" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,8,6"/>
                     </WrapPanel>
                   </StackPanel>
                 </DockPanel>
@@ -467,7 +651,7 @@
                     <TextBlock x:Name="UpdateAutoText" Style="{StaticResource AboutBody}"/>
                   </CheckBox>
                   <WrapPanel Margin="0,10,0,0">
-                    <Button x:Name="UpdateCheckNow" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                    <Button x:Name="UpdateCheckNow" Style="{StaticResource SecondaryButton}" Padding="14,7" Margin="0,0,12,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="UpdateStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </WrapPanel>
                 </StackPanel>
@@ -490,12 +674,16 @@
               </Border>
             </StackPanel>
             <ItemsControl x:Name="Items" ItemTemplate="{StaticResource ItemCard}"/>
-            <TextBlock x:Name="EmptyText" Foreground="{DynamicResource Muted}" Margin="0,8,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
+            <Border x:Name="EmptyBox" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,16" Margin="0,0,0,10"
+                    Visibility="Collapsed">
+              <TextBlock x:Name="EmptyText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" LineHeight="19" Visibility="Collapsed"/>
+            </Border>
           </StackPanel>
         </ScrollViewer>
       </Grid>
 
-      <Border Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="32,12">
+      <!-- Action bar: what is running on the left, the page's two buttons on the right -->
+      <Border Grid.Row="4" Margin="30,4,30,16" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="16" Padding="18,10">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <TextBlock x:Name="SelectionText" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -503,12 +691,71 @@
             <Button x:Name="PrimaryAction" Style="{StaticResource PrimaryButton}"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <ProgressBar x:Name="Busy" Width="90" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,10,0"
-                         Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0"/>
-            <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="460"/>
+            <ProgressBar x:Name="Busy" Width="90" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,12,0"
+                         Foreground="{DynamicResource Accent}" Background="{DynamicResource Track}" BorderThickness="0"/>
+            <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="460" VerticalAlignment="Center"/>
           </StackPanel>
         </DockPanel>
       </Border>
+    </Grid>
+
+    <!-- Quick search (Ctrl+K): finds a page or a setting and goes there. It only opens pages; every
+         change still goes through the page's own button and confirmation. -->
+    <Grid x:Name="PaletteLayer" Grid.ColumnSpan="2" Visibility="Collapsed">
+      <Border x:Name="PaletteScrim" Background="{DynamicResource Scrim}"/>
+      <Grid Width="600" VerticalAlignment="Top" Margin="16,84,16,16">
+        <Border CornerRadius="16" Background="{DynamicResource Surface}" IsHitTestVisible="False">
+          <Border.Effect><DropShadowEffect BlurRadius="40" ShadowDepth="12" Direction="270" Opacity="0.35"/></Border.Effect>
+        </Border>
+        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="16" Padding="8">
+          <DockPanel>
+            <Grid DockPanel.Dock="Top" Margin="10,6,10,8">
+              <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+              <TextBox x:Name="PaletteBox" Margin="28,0,0,0" FontSize="15" BorderThickness="0" Background="Transparent" Padding="0,4"/>
+              <TextBlock x:Name="PaletteHint" Margin="28,0,0,0" FontSize="15" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            </Grid>
+            <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Line}" Margin="-8,0,-8,6"/>
+            <TextBlock x:Name="PaletteFooter" DockPanel.Dock="Bottom" Foreground="{DynamicResource Faint}" FontSize="11.5" Margin="12,8,12,4"/>
+            <TextBlock x:Name="PaletteEmpty" DockPanel.Dock="Bottom" Foreground="{DynamicResource Muted}" Margin="12,10" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <ListBox x:Name="PaletteList" MaxHeight="400" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Focusable="False">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="Cursor" Value="Hand"/>
+                  <Setter Property="Focusable" Value="False"/>
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="10" Padding="10,8" Margin="0,1">
+                          <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource SurfaceAlt}"/></Trigger>
+                          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <!-- PitCrew.ListItem: Badge = icon, Title, Detail = where it is -->
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel>
+                    <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="8" Background="{DynamicResource SurfaceAlt}" Margin="0,0,12,0">
+                      <TextBlock Text="{Binding Badge}" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource Body}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Tag}" Foreground="{DynamicResource Faint}" FontSize="11.5" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DockPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+      </Grid>
     </Grid>
   </Grid>
 </Window>

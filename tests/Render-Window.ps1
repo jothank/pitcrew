@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory)][string]$Out,
     [string]$Language = 'en',
-    [ValidateSet('dashboard', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
+    [ValidateSet('dashboard', 'palette', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
         'apply-dialog', 'message-dialog', 'confirm-dialog')][string]$Page = 'performance',
     [int]$Width = 1120,
     [int]$Height = 760,
@@ -20,6 +20,8 @@ param(
     [string]$NewerVersion,
     # The analysis page: run a (read-only) analysis with these profiles first; none = the page as it opens
     [string[]]$Profiles = @(),
+    # The quick search (palette): drawn open over the dashboard with this text typed
+    [string]$Query = '',
     # The updates page: ask winget what can be updated first (read only, goes online)
     [switch]$Search
 )
@@ -28,6 +30,8 @@ $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'src\Load.ps1')
 Initialize-PcContext -Root $root -Language $Language
 . (Join-Path $root 'src\UI\Window.ps1')
+# A picture is the first frame: a fade would still be at zero
+$script:PcAnimate = $false
 
 function Wait-PcJob {
     # Pages load in background jobs; finish them here since the timer isn't running
@@ -56,6 +60,11 @@ if ($Page -eq 'analysis-dialog') {
     $text = if ($Page -eq 'message-dialog') { 'Voice Clarity: ' + (Get-PcText 'drivers.result.installed') } else { Get-PcText 'msg.confirmClean' -FormatArgs '1,2 GB' }
     $source = New-PcMessageDialog $text $(if ($Page -eq 'message-dialog') { 'Information' } else { 'Question' }) -Confirm:($Page -eq 'confirm-dialog')
     $Height = 0
+} elseif ($Page -eq 'palette') {
+    Wait-PcJob
+    Open-PcPalette
+    $Ui.PaletteBox.Text = $Query
+    $source = $window
 } else {
     $Ui.Nav.SelectedItem = $Ui["Nav$((Get-Culture).TextInfo.ToTitleCase($Page))"]
     Wait-PcJob

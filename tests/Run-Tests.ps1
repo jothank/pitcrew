@@ -684,6 +684,8 @@ try {
         foreach ($cap in $script:PcCapabilities) { $used += "security.cap.$cap" }
         foreach ($o in @($script:PcFilterOptions.Values | ForEach-Object { $_ }) | Sort-Object -Unique) { $used += "filter.$o" }
         foreach ($t in 'auto', 'light', 'dark') { $used += "theme.$t" }
+        foreach ($g in 'start', 'optimize', 'system', 'pitcrew') { $used += "nav.group.$g" }
+        foreach ($k in 'page', 'tweak') { $used += "search.$k" }
         foreach ($r in 'safe', 'caution') { $used += "apps.risk.$r" }
         $used += 'link.vendor', 'link.community'
         foreach ($c in $script:PcCleanupTargets) { $used += "cleanup.$($c.Id).detail" }
@@ -1089,6 +1091,64 @@ try {
         Assert-Equal 'Dell|ASUSTeK|Micro-Star International|LENOVO' (@('Dell Inc.', 'ASUSTeK COMPUTER INC.', 'Micro-Star International Co., Ltd.', 'LENOVO') | ForEach-Object { Get-PcCompanyName $_ }) 'other makers'
     }
 
+    Test-Case 'dashboard right now: processor, memory, drive and battery from two samples, and the three header numbers' {
+        # Processor: kernel time includes idle; 40 of 100 ticks busy
+        Assert-Equal 40 (ConvertTo-PcCpuPercent ([pscustomobject]@{ Idle = 0; Kernel = 0; User = 0 }) ([pscustomobject]@{ Idle = 60; Kernel = 80; User = 20 })) 'busy share'
+        Assert-Equal $null (ConvertTo-PcCpuPercent $null ([pscustomobject]@{ Idle = 1; Kernel = 1; User = 1 })) 'one sample is not enough'
+        Assert-Equal $null (ConvertTo-PcCpuPercent ([pscustomobject]@{ Idle = 5; Kernel = 5; User = 5 }) ([pscustomobject]@{ Idle = 5; Kernel = 5; User = 5 })) 'no time passed'
+        $before = [pscustomobject]@{ Cpu = [pscustomobject]@{ Idle = 0; Kernel = 0; User = 0 } }
+        $sample = [pscustomobject]@{ Cpu = [pscustomobject]@{ Idle = 75; Kernel = 90; User = 10 }
+            Memory = [pscustomobject]@{ TotalBytes = 16GB; UsedBytes = 4GB }
+            Disk = [pscustomobject]@{ Letter = 'C:'; TotalBytes = 500GB; FreeBytes = 100GB }
+            Battery = [pscustomobject]@{ Percent = 63; Charging = $true } }
+        $m = ConvertTo-PcLiveMeters $before $sample
+        Assert-Equal '25%|25|Processor' ('{0}|{1}|{2}' -f $m.Cpu.Value, $m.Cpu.Percent, $m.Cpu.Label) 'processor'
+        Assert-Equal 25 $m.Memory.Percent 'memory share'
+        Assert-True ($m.Memory.Value -like '4*GB of 16*GB') "memory text: $($m.Memory.Value)"
+        Assert-Equal 80 $m.Disk.Percent 'drive used share'
+        Assert-Equal 'Drive C:' $m.Disk.Label 'drive label'
+        Assert-Equal '63% · charging' $m.Battery.Value 'battery charging'
+        # A desktop: no battery card; a memory that couldn't be read: no memory meter
+        $m = ConvertTo-PcLiveMeters $null ([pscustomobject]@{ Cpu = $null; Memory = $null; Disk = $null; Battery = $null })
+        Assert-True ($null -eq $m.Battery -and $null -eq $m.Memory -and $m.Cpu.Value -eq '...') 'nothing invented'
+        $live = Get-PcLiveSample
+        Assert-True ($live.Memory.TotalBytes -gt 0 -and $live.Disk.TotalBytes -gt 0 -and $live.Cpu.Kernel -gt 0) 'this PC answers the live reads'
+
+        $data = [pscustomobject]@{
+            Summary = [pscustomobject]@{ Volumes = @([pscustomobject]@{ Letter = $env:SystemDrive; FreeBytes = 28GB; SizeBytes = 465GB }, [pscustomobject]@{ Letter = 'Z:'; FreeBytes = 1GB; SizeBytes = 2GB }) }
+            Changes = @([pscustomobject]@{ Category = 'privacy'; State = 'Applied' }, [pscustomobject]@{ Category = 'devices'; State = 'Applied' },
+                [pscustomobject]@{ Category = 'performance'; State = 'NotApplied' }, [pscustomobject]@{ Category = $null; State = 'Applied' })
+            Startup = [pscustomobject]@{ Total = 16; Off = 5 }
+        }
+        $hero = @(ConvertTo-PcHeroStats $data)
+        Assert-Equal "$(Format-PcBytes 28GB)|free on $($env:SystemDrive)" ('{0}|{1}' -f $hero[0].Value, $hero[0].Label) 'free space of the Windows drive'
+        Assert-Equal '2' $hero[1].Value 'changes in place, devices included, a record without a page left out'
+        Assert-Equal '11' $hero[2].Value 'programs that start with Windows'
+        Assert-Equal 1 @(ConvertTo-PcHeroStats ([pscustomobject]@{ Summary = $null; Changes = @(); Startup = $null })).Count 'numbers that could not be read are left out'
+    }
+
+    Test-Case 'quick search finds pages and settings, accents and case aside, and only opens pages' {
+        . (Join-Path $root 'src\UI\Window.ps1')
+        $pages = @(
+            [pscustomobject]@{ Id = 'memory'; Title = 'Memória'; Intro = 'Quanto está em uso'; Icon = 'm' }
+            [pscustomobject]@{ Id = 'privacy'; Title = 'Privacidade'; Intro = 'Telemetria e anúncios'; Icon = 'p' }
+            [pscustomobject]@{ Id = 'cleanup'; Title = 'Limpeza'; Intro = 'Libera espaço da memória do disco'; Icon = 'c' })
+        $tweaks = @(
+            [pscustomobject]@{ Id = 'privacy.ads'; Title = 'Desligar o ID de anúncios'; Description = 'Apps param de usar'; Category = 'privacy' }
+            [pscustomobject]@{ Id = 'x.orphan'; Title = 'Memoria órfã'; Description = ''; Category = 'nowhere' })
+        Assert-Equal 'memory|cleanup' ((Find-PcPaletteEntries 'MEMORIA' $pages $tweaks).Id -join '|') 'page name first, then a page that mentions it; a setting of an unknown page is left out'
+        $hits = @(Find-PcPaletteEntries 'anuncios' $pages $tweaks)
+        Assert-Equal 'privacy.ads|privacy' ($hits.Id -join '|') 'a setting by name comes before a page that only mentions it'
+        Assert-Equal 'tweak|privacy|Privacidade|p' ('{0}|{1}|{2}|{3}' -f $hits[0].Kind, $hits[0].Page, $hits[0].Detail, $hits[0].Icon) 'a setting opens its page'
+        Assert-Equal 'memory|privacy|cleanup' ((Find-PcPaletteEntries '  ' $pages $tweaks).Id -join '|') 'nothing typed: every page, in order'
+        Assert-Equal 0 @(Find-PcPaletteEntries 'zzz' $pages $tweaks).Count 'no match'
+        Assert-Equal 1 @(Find-PcPaletteEntries 'a' $pages $tweaks -Max 1).Count 'at most Max'
+        # The palette only selects a navigation item: no action function is called from it
+        $code = [IO.File]::ReadAllText((Join-Path $root 'src\UI\Window.ps1'))
+        $body = [regex]::Match($code, '(?s)function Invoke-PcPaletteEntry.*?\n}').Value
+        Assert-True ($body -and $body -notmatch 'Invoke-Pc(Primary|Secondary|Apply|Run|Remove|Install|Update|Set)') 'opening an entry runs nothing'
+    }
+
     Write-Host "`nAutomatic analysis" -ForegroundColor Cyan
 
     Test-Case 'analysis: recommends only what is missing, ticks only what is safe and can be undone' {
@@ -1434,7 +1494,8 @@ try {
         . (Join-Path $root 'src\UI\Window.ps1')
         $themeXaml = [IO.File]::ReadAllText((Join-Path $root 'src\UI\Theme.xaml'))
         $defaults = @{}
-        foreach ($m in [regex]::Matches($themeXaml, '<SolidColorBrush x:Key="(\w+)" Color="(#[0-9A-Fa-f]{6})"/>')) { $defaults[$m.Groups[1].Value] = $m.Groups[2].Value }
+        # #RRGGBB, or #AARRGGBB for the see-through ones
+        foreach ($m in [regex]::Matches($themeXaml, '<SolidColorBrush x:Key="(\w+)" Color="(#(?:[0-9A-Fa-f]{2})?[0-9A-Fa-f]{6})"/>')) { $defaults[$m.Groups[1].Value] = $m.Groups[2].Value }
         $light = $script:PcPalettes.light
         $dark = $script:PcPalettes.dark
         Assert-Equal (@($defaults.Keys | Sort-Object) -join ',') (@($light.Keys | Sort-Object) -join ',') 'Theme.xaml and the light palette name the same colors'
@@ -1443,7 +1504,7 @@ try {
         # Outside the palette, colors must be DynamicResource: a StaticResource or a literal never follows the theme
         $windowCode = [IO.File]::ReadAllText((Join-Path $root 'src\UI\Window.ps1'))
         $xamlParts = @([IO.File]::ReadAllText((Join-Path $root 'src\UI\Window.xaml'))) + @([regex]::Matches($windowCode, "(?s)@'\s*(<Window.*?)'@") | ForEach-Object { $_.Groups[1].Value })
-        $themeStyles = $themeXaml -replace '<SolidColorBrush x:Key="\w+" Color="#[0-9A-Fa-f]{6}"/>', ''
+        $themeStyles = $themeXaml -replace '<SolidColorBrush x:Key="\w+" Color="#(?:[0-9A-Fa-f]{2})?[0-9A-Fa-f]{6}"/>', ''
         foreach ($x in $xamlParts + $themeStyles) {
             $literal = [regex]::Match($x, '"#[0-9A-Fa-f]{6,8}"')
             Assert-True (-not $literal.Success) "hard-coded color $($literal.Value)"

@@ -44,7 +44,8 @@ function Test-Page([string]$Name, [scriptblock]$Start, [scriptblock]$Check) {
     $items = @($Ui.Items.ItemsSource)
     $ok = & $Check $items
     $color = if ($ok) { 'Green' } else { 'Red' }
-    Write-Host ('{0,-16} {1} items, {2:N1}s, status "{3}"' -f $Name, $items.Count, $sw.Elapsed.TotalSeconds, $Ui.StatusText.Text) -ForegroundColor $color
+    # "FAIL" in the text too: a log file keeps no colors
+    Write-Host ('{0}{1,-16} {2} items, {3:N1}s, status "{4}"' -f $(if ($ok) { '' } else { 'FAIL ' }), $Name, $items.Count, $sw.Elapsed.TotalSeconds, $Ui.StatusText.Text) -ForegroundColor $color
     if (-not $ok) { $script:failures++ }
 }
 
@@ -184,7 +185,8 @@ Test-Page 'theme switch' { Set-PcTheme 'dark' } {
     Set-PcTheme 'light'
     $light = $Ui.Window.Resources['Bg'].Color.ToString()
     Write-Host "    dark $dark, light $light"
-    $dark -eq '#FF121418' -and $light -eq '#FFF6F7F9'
+    # The ground color of each palette, as Set-PcPalette puts it in the window
+    $dark -eq ('#FF' + $script:PcPalettes.dark.Bg.TrimStart('#')) -and $light -eq ('#FF' + $script:PcPalettes.light.Bg.TrimStart('#'))
 }
 Test-Page 'theme box remembers' { $Ui.ThemeBox.SelectedIndex = 2 } {
     param($items)
@@ -265,6 +267,28 @@ Test-Page 'new-version box unticked' {
 } {
     param($items)
     (Get-PcPreference 'UpdateCheck') -eq 'off' -and $Ui.UpdateBar.Visibility -eq 'Collapsed'
+}
+Test-Page 'quick search: a page' {
+    Open-PcPalette
+    $Ui.PaletteBox.Text = Get-PcText 'nav.memory'
+    $script:SmokePalette = @($Ui.PaletteList.ItemsSource | ForEach-Object Title)
+    Invoke-PcPaletteEntry $Ui.PaletteList.SelectedItem
+} {
+    param($items)
+    Write-Host "    found: $($script:SmokePalette -join ', ')"
+    # Done jobs leave the taskbar button plain
+    $script:PcPage -eq 'memory' -and $Ui.PaletteLayer.Visibility -eq 'Collapsed' -and $Ui.Window.TaskbarItemInfo.ProgressState -eq 'None'
+}
+Test-Page 'quick search: a setting' {
+    $script:SmokeTweak = Resolve-PcLocalized (@($script:PcTweaks | Where-Object category -eq 'explorer')[0].title)
+    Open-PcPalette
+    $Ui.PaletteBox.Text = $script:SmokeTweak
+    Invoke-PcPaletteEntry $Ui.PaletteList.SelectedItem
+} {
+    param($items)
+    $shown = @($items | Where-Object { Test-PcItemVisible $_ })
+    Write-Host "    '$script:SmokeTweak': page $script:PcPage, $($shown.Count) shown"
+    $script:PcPage -eq 'explorer' -and $Ui.SearchBox.Text -eq $script:SmokeTweak -and $shown.Count -ge 1 -and $shown.Count -lt $items.Count
 }
 Remove-Item -LiteralPath $script:PcPreferencesKey -Recurse -Force -ErrorAction SilentlyContinue
 Test-Page 'disk health' {

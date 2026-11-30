@@ -53,20 +53,23 @@ public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref i
 # Light must match the defaults in Theme.xaml (switching back from dark restores these)
 $script:PcPalettes = @{
     light = @{
-        Bg = '#F6F7F9'; Surface = '#FFFFFF'; SurfaceAlt = '#E9ECF0'; Line = '#E3E6EA'; Ink = '#1B1F24'; Body = '#3C434D'
-        Muted = '#5F6773'; Faint = '#8A919C'; Link = '#0B62D6'; Accent = '#E10600'; AccentText = '#FFFFFF'
-        Sidebar = '#15171C'; SidebarText = '#C9CED6'; SidebarFaint = '#8A919C'; SidebarInput = '#22252B'; NavHover = '#1F2228'; NavSelected = '#262A31'
-        PillBg = '#EEF0F3'; PillText = '#4A5160'; GoodBg = '#E7F6EC'; GoodText = '#1E7B3A'; WarnBg = '#FFF4E0'; WarnText = '#8A5200'; WarnLine = '#F2D29B'
-        BadBg = '#FDECEC'; BadText = '#B42318'; InfoBg = '#E8F0FD'; InfoText = '#0B62D6'; InputBg = '#FFFFFF'; Thumb = '#C7CCD3'
-        Hero = '#15171C'; HeroText = '#C9CED6'
+        Bg = '#F2F3F7'; Surface = '#FFFFFF'; SurfaceAlt = '#EBEDF2'; SurfaceHover = '#F6F7FA'; Line = '#E1E4EA'; LineStrong = '#C9CED8'
+        Ink = '#111722'; Body = '#384050'; Muted = '#5A6374'; Faint = '#79828F'; Link = '#0B62D6'
+        Accent = '#E10600'; AccentText = '#FFFFFF'; AccentInk = '#C40500'; AccentSoft = '#17E10600'; Accent2 = '#1287D9'
+        Glow = '#1CE10600'; Glow2 = '#1C1287D9'; PillBg = '#EEF0F4'; PillText = '#485062'
+        Good = '#1E9E5A'; GoodBg = '#E6F6EC'; GoodText = '#17703F'; Warn = '#D48806'; WarnBg = '#FFF4DF'; WarnText = '#8A5200'; WarnLine = '#F0D199'
+        Bad = '#D92D20'; BadBg = '#FDECEB'; BadText = '#B42318'; InfoBg = '#E8F0FD'; InfoText = '#0B62D6'
+        InputBg = '#FFFFFF'; Thumb = '#C5CAD3'; Track = '#E6E9EF'; Hero = '#111722'; HeroText = '#C9CED6'; Scrim = '#66111722'
     }
+    # Deep blue-black ground with glass panels, the red of the logo and a cold blue as second color
     dark = @{
-        Bg = '#121418'; Surface = '#1B1E24'; SurfaceAlt = '#2A2E36'; Line = '#2C3038'; Ink = '#E8EAED'; Body = '#C4C9D0'
-        Muted = '#9AA1AC'; Faint = '#7D848F'; Link = '#6CA8FF'; Accent = '#E10600'; AccentText = '#FFFFFF'
-        Sidebar = '#0B0C0F'; SidebarText = '#C9CED6'; SidebarFaint = '#7D848F'; SidebarInput = '#1A1D22'; NavHover = '#1A1D22'; NavSelected = '#22262D'
-        PillBg = '#2A2E36'; PillText = '#B8BEC7'; GoodBg = '#16351F'; GoodText = '#7DDA92'; WarnBg = '#33280F'; WarnText = '#F5C26B'; WarnLine = '#5C4518'
-        BadBg = '#3D1A1A'; BadText = '#FF8A80'; InfoBg = '#1A2A44'; InfoText = '#8DBBFF'; InputBg = '#15181D'; Thumb = '#3A3F48'
-        Hero = '#0B0C0F'; HeroText = '#C9CED6'
+        Bg = '#070B14'; Surface = '#0E1524'; SurfaceAlt = '#182133'; SurfaceHover = '#131B2C'; Line = '#1C2537'; LineStrong = '#2B3750'
+        Ink = '#E9EEF7'; Body = '#C2CADA'; Muted = '#97A3BA'; Faint = '#7683A0'; Link = '#8EC9FF'
+        Accent = '#E10600'; AccentText = '#FFFFFF'; AccentInk = '#FF6A5F'; AccentSoft = '#29E10600'; Accent2 = '#9ED6FF'
+        Glow = '#38E10600'; Glow2 = '#2E5AA9FF'; PillBg = '#1B2436'; PillText = '#B9C3D6'
+        Good = '#7FE0B4'; GoodBg = '#12302A'; GoodText = '#8FE6BF'; Warn = '#F4C26B'; WarnBg = '#2E2412'; WarnText = '#F6CC80'; WarnLine = '#4F3E1C'
+        Bad = '#FF6B7A'; BadBg = '#3A1620'; BadText = '#FF8C98'; InfoBg = '#12223D'; InfoText = '#9ACBFF'
+        InputBg = '#0A101C'; Thumb = '#2A3549'; Track = '#1A2335'; Hero = '#0B1220'; HeroText = '#C2CADA'; Scrim = '#B3030509'
     }
 }
 $script:PcThemeChoice = 'auto'
@@ -165,6 +168,9 @@ function Complete-PcJob {
     $job = $script:PcJob
     if (-not $job) { return }
     if ($job.Sync.Status) { $Ui.StatusText.Text = $job.Sync.Status }
+    # A job that knows how far along it is sets Sync.Percent (0-100)
+    $percent = $job.Sync.Percent
+    if ($null -ne $percent -and -not $job.Handle.IsCompleted) { Set-PcTaskbarProgress 'Normal' ([double]$percent / 100) }
     if (-not $job.Handle.IsCompleted) { return }
     $script:PcJob = $null
     $result = @()
@@ -183,17 +189,29 @@ function Complete-PcJob {
     $Ui.StatusText.Text = Get-PcText 'status.ready'
     if ($failure) {
         Write-PcLog "Job failed: $($failure.Message)" 'Error'
+        Set-PcTaskbarProgress 'Error' 1
         Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $failure.Message) 'Error'
+        Set-PcTaskbarProgress 'None'
         return
     }
     try { & $job.OnDone $result } catch { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message) 'Error' }
 }
 
+function Set-PcTaskbarProgress([string]$State, [double]$Value = 0) {
+    # The window's taskbar button: a moving bar while a job runs, filled to the job's own percentage
+    # when it reports one, red for a moment when it fails
+    $info = $Ui.Window.TaskbarItemInfo
+    if (-not $info) { return }
+    $info.ProgressState = $State
+    $info.ProgressValue = [Math]::Min(1, [Math]::Max(0, $Value))
+}
+
 function Set-PcBusy([bool]$IsBusy, [string]$Status) {
     $Ui.Busy.Visibility = if ($IsBusy) { 'Visible' } else { 'Collapsed' }
+    Set-PcTaskbarProgress $(if ($IsBusy) { 'Indeterminate' } else { 'None' })
     # Anything that would start another job or switch pages waits until this one ends
     foreach ($control in $Ui.Nav, $Ui.LanguageBox, $Ui.Items, $Ui.RefreshButton, $Ui.ExportProfile, $Ui.PresetBox,
-        $Ui.DashAnalysisButton, $Ui.DashMemoryButton, $Ui.AnalysisProfiles) {
+        $Ui.DashAnalysisButton, $Ui.DashMemoryButton, $Ui.AnalysisProfiles, $Ui.QuickSearch) {
         if ($control) { $control.IsEnabled = -not $IsBusy }
     }
     # Analyze also needs a profile ticked
@@ -294,6 +312,7 @@ function Set-PcItems($Items, [string]$EmptyKey = 'empty.list') {
     $list = New-Object System.Collections.ObjectModel.ObservableCollection[PitCrew.ListItem]
     foreach ($i in @($Items)) { if ($i) { $list.Add($i) } }
     $Ui.Items.ItemsSource = $list
+    if ($list.Count -gt 0) { Start-PcFadeIn $Ui.Items -Milliseconds 200 }
     Update-PcFilter
     Update-PcSelectionCount
     $Ui.EmptyText.Text = Get-PcText $EmptyKey
@@ -505,10 +524,31 @@ function Update-PcActionButtons {
     Set-PcButton $Ui.SecondaryAction $page.Secondary $hasItems
 }
 
+# Off in the tests that draw the window to a picture: the first frame of a fade is blank
+$script:PcAnimate = $true
+
+function Start-PcFadeIn($Element, [double]$From = 0, [double]$Shift = 0, [int]$Milliseconds = 240) {
+    # A short fade (and slide up, for whole pages); skipped when Windows' animations are turned off
+    if (-not $script:PcAnimate -or -not $Element -or -not [System.Windows.SystemParameters]::ClientAreaAnimation) { return }
+    $duration = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds($Milliseconds))
+    $ease = New-Object System.Windows.Media.Animation.CubicEase
+    $ease.EasingMode = 'EaseOut'
+    $fade = New-Object System.Windows.Media.Animation.DoubleAnimation ($From, 1.0, $duration)
+    $fade.EasingFunction = $ease
+    $Element.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $fade)
+    if ($Shift -ne 0 -and $Element.RenderTransform -is [System.Windows.Media.TranslateTransform]) {
+        $slide = New-Object System.Windows.Media.Animation.DoubleAnimation ($Shift, 0.0, $duration)
+        $slide.EasingFunction = $ease
+        $Element.RenderTransform.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $slide)
+    }
+}
+
 function Show-PcPage([string]$Page) {
     $script:PcPage = $Page
     $Ui.PageTitle.Text = Get-PcText "page.$Page.title"
     $Ui.PageIntro.Text = Get-PcText "page.$Page.intro"
+    $Ui.DashHeroStats.Visibility = 'Collapsed'
+    Start-PcFadeIn $Ui.PageHost -Shift 14
     Set-PcPageInfo ''
     # Search, status filter and quick selection on long lists; presets and profiles only for tweaks
     $isTweakPage = $script:PcTweakCategories -contains $Page
@@ -759,6 +799,100 @@ function Invoke-PcSecondaryAction {
     }
 }
 
+# --- Quick search (Ctrl+K) -------------------------------------------------------------------------
+# Finds a page or a setting and opens it. It never runs anything: changes still go through the
+# page's own button, its confirmation and the administrator check.
+
+function Test-PcTextMatch([string]$Text, [string]$Query) {
+    # Case and accents don't matter: "memoria" finds "Memória"
+    if (-not $Text -or -not $Query) { return $false }
+    $options = [Globalization.CompareOptions]::IgnoreCase -bor [Globalization.CompareOptions]::IgnoreNonSpace
+    return [Globalization.CultureInfo]::InvariantCulture.CompareInfo.IndexOf($Text, $Query, $options) -ge 0
+}
+
+function Find-PcPaletteEntries([string]$Query, [object[]]$Pages, [object[]]$Tweaks, [int]$Max = 12) {
+    # Pages: Id, Title, Intro, Icon. Tweaks: Id, Title, Description, Category. Best matches first:
+    # a page's name, a setting's name, then what the page or the setting says. No query: every page.
+    $q = "$Query".Trim()
+    $hits = New-Object System.Collections.Generic.List[object]
+    $byId = @{}
+    foreach ($p in $Pages) { $byId[$p.Id] = $p }
+    foreach ($p in $Pages) {
+        $rank = if (-not $q -or (Test-PcTextMatch $p.Title $q)) { 0 } elseif (Test-PcTextMatch $p.Intro $q) { 2 } else { -1 }
+        if ($rank -ge 0) { $hits.Add([pscustomobject]@{ Kind = 'page'; Id = $p.Id; Title = $p.Title; Detail = $p.Intro; Page = $p.Id; Icon = $p.Icon; Rank = $rank; Order = $hits.Count }) }
+    }
+    if ($q) {
+        foreach ($t in $Tweaks) {
+            $page = $byId[[string]$t.Category]
+            if (-not $page) { continue }
+            $rank = if (Test-PcTextMatch $t.Title $q) { 1 } elseif (Test-PcTextMatch $t.Description $q) { 3 } else { -1 }
+            if ($rank -ge 0) { $hits.Add([pscustomobject]@{ Kind = 'tweak'; Id = $t.Id; Title = $t.Title; Detail = $page.Title; Page = $page.Id; Icon = $page.Icon; Rank = $rank; Order = $hits.Count }) }
+        }
+    }
+    # Order keeps the list's own order inside a rank (Sort-Object alone may shuffle equal ones)
+    $sorted = @($hits | Sort-Object Rank, Order)
+    if (-not $q) { return $sorted }
+    return @($sorted | Select-Object -First $Max)
+}
+
+function Get-PcPaletteSources {
+    # The pages in the navigation's order, each with its own icon, and every setting of the tweak pages
+    $pages = foreach ($item in $Ui.Nav.Items) {
+        if (-not $item.Tag) { continue }
+        $id = [string]$item.Tag
+        [pscustomobject]@{ Id = $id; Title = Get-PcText "nav.$id"; Intro = Get-PcText "page.$id.intro"; Icon = [string]$item.Content.Children[0].Text }
+    }
+    $tweaks = foreach ($t in $script:PcTweaks) {
+        if ($script:PcTweakCategories -notcontains $t.category) { continue }
+        [pscustomobject]@{ Id = $t.id; Title = Resolve-PcLocalized $t.title; Description = Resolve-PcLocalized $t.description; Category = $t.category }
+    }
+    [pscustomobject]@{ Pages = @($pages); Tweaks = @($tweaks) }
+}
+
+function Update-PcPalette {
+    $q = $Ui.PaletteBox.Text
+    $Ui.PaletteHint.Visibility = if ($q) { 'Collapsed' } else { 'Visible' }
+    $entries = @(Find-PcPaletteEntries $q $script:PcPaletteSources.Pages $script:PcPaletteSources.Tweaks)
+    $Ui.PaletteList.ItemsSource = @(foreach ($e in $entries) {
+            New-PcItem @{ Id = $e.Id; Title = $e.Title; Detail = $e.Detail; Badge = $e.Icon; Tag = Get-PcText "search.$($e.Kind)"; Data = $e }
+        })
+    if ($entries.Count -gt 0) { $Ui.PaletteList.SelectedIndex = 0; $Ui.PaletteList.ScrollIntoView($Ui.PaletteList.SelectedItem) }
+    $Ui.PaletteEmpty.Text = Get-PcText 'search.none' -FormatArgs "$q".Trim()
+    $Ui.PaletteEmpty.Visibility = if ($entries.Count -eq 0) { 'Visible' } else { 'Collapsed' }
+}
+
+function Open-PcPalette {
+    # Not while a job runs: the navigation is locked then too
+    if ($script:PcJob -or $Ui.PaletteLayer.Visibility -eq 'Visible') { return }
+    $script:PcPaletteSources = Get-PcPaletteSources
+    $Ui.PaletteBox.Text = ''
+    Update-PcPalette
+    $Ui.PaletteLayer.Visibility = 'Visible'
+    Start-PcFadeIn $Ui.PaletteLayer -Milliseconds 140
+    # Focus once it is laid out
+    [void]$Ui.Window.Dispatcher.BeginInvoke([Action] { [void]$Ui.PaletteBox.Focus() }, [System.Windows.Threading.DispatcherPriority]::Input)
+}
+
+function Close-PcPalette { $Ui.PaletteLayer.Visibility = 'Collapsed' }
+
+function Move-PcPaletteSelection([int]$Step) {
+    $count = @($Ui.PaletteList.ItemsSource).Count
+    if ($count -eq 0) { return }
+    $Ui.PaletteList.SelectedIndex = [Math]::Min($count - 1, [Math]::Max(0, $Ui.PaletteList.SelectedIndex + $Step))
+    $Ui.PaletteList.ScrollIntoView($Ui.PaletteList.SelectedItem)
+}
+
+function Invoke-PcPaletteEntry($Item) {
+    if (-not $Item) { return }
+    $entry = $Item.Data
+    Close-PcPalette
+    $nav = @($Ui.Nav.Items | Where-Object { [string]$_.Tag -eq $entry.Page }) | Select-Object -First 1
+    if (-not $nav) { return }
+    if ($Ui.Nav.SelectedItem -ne $nav) { $Ui.Nav.SelectedItem = $nav }
+    # A setting: its page, with the search box narrowed to it (the list fills in the background)
+    if ($entry.Kind -eq 'tweak' -and $Ui.FilterBar.Visibility -eq 'Visible') { $Ui.SearchBox.Text = $entry.Title }
+}
+
 # --- Dashboard ------------------------------------------------------------------------------------
 
 function Invoke-PcLoadDashboard {
@@ -770,21 +904,46 @@ function Invoke-PcLoadDashboard {
     }
 }
 
+$script:PcLiveLast = $null    # the previous sample: CPU use is the difference between two
+$script:PcLiveTick = 0
+
+function Update-PcLiveMeters {
+    # The "Right now" card, every two seconds while the dashboard is on screen (the window's timer)
+    $sample = try { Get-PcLiveSample } catch { $null }
+    if (-not $sample) { return }
+    $meters = ConvertTo-PcLiveMeters $script:PcLiveLast $sample
+    $script:PcLiveLast = $sample
+    $show = {
+        param($Meter, $Label, $Value, $Bar)
+        if (-not $Meter) { $Value.Text = Get-PcText 'state.Error'; $Bar.Value = 0; return }
+        $Label.Text = $Meter.Label
+        $Value.Text = $Meter.Value
+        $Bar.Value = $Meter.Percent
+    }
+    & $show $meters.Cpu $Ui.DashCpuLabel $Ui.DashCpuValue $Ui.DashCpuBar
+    & $show $meters.Memory $Ui.DashMemoryTitle $Ui.DashMemoryText $Ui.DashMemoryBar
+    & $show $meters.Disk $Ui.DashDiskLabel $Ui.DashDiskValue $Ui.DashDiskBar
+    $Ui.DashBatteryRow.Visibility = if ($meters.Battery) { 'Visible' } else { 'Collapsed' }
+    if ($meters.Battery) { & $show $meters.Battery $Ui.DashBatteryLabel $Ui.DashBatteryValue $Ui.DashBatteryBar }
+}
+
 function Show-PcDashboard($Data) {
+    # The PC's own name is the page title, with the three numbers that matter most beside it
+    $s = $Data.Summary
+    if ($s -and $s.Model) {
+        $Ui.PageTitle.Text = ('{0} {1}' -f $s.Maker, $s.Model).Trim()
+        $sub = @($(if ($s.FormFactor) { Get-PcText "dashboard.$($s.FormFactor)" }), $(if ($s.DisplayVersion) { '{0} {1}' -f $s.Windows, $s.DisplayVersion } else { $s.Windows }))
+        $Ui.PageIntro.Text = (@($sub | Where-Object { $_ }) -join '  ·  ')
+    }
+    $Ui.DashHeroStats.ItemsSource = @(foreach ($t in @(ConvertTo-PcHeroStats $Data)) { New-PcItem @{ Badge = $t.Value; Title = $t.Label } })
+    $Ui.DashHeroStats.Visibility = 'Visible'
     $Ui.DashAnalysisTitle.Text = Get-PcText 'dashboard.analysisTitle'
     $Ui.DashAnalysisText.Text = Get-PcText 'dashboard.analysisText'
     $Ui.DashAnalysisButton.Content = Get-PcText 'dashboard.analysisButton'
-    $Ui.DashMemoryTitle.Text = Get-PcText 'dashboard.memoryTitle'
+    $Ui.DashNowTitle.Text = Get-PcText 'dashboard.now.title'
+    $Ui.DashNowNote.Text = Get-PcText 'dashboard.now.note'
     $Ui.DashMemoryButton.Content = Get-PcText 'dashboard.memoryButton'
-    $m = $Data.Memory
-    if ($m -and $m.TotalBytes -gt 0) {
-        $Ui.DashMemoryBar.Value = $m.Percent
-        $Ui.DashMemoryBar.Visibility = 'Visible'
-        $Ui.DashMemoryText.Text = Get-PcText 'memory.summary' -FormatArgs (Format-PcBytes $m.UsedBytes), (Format-PcBytes $m.TotalBytes), $m.Percent, (Format-PcBytes $m.AvailableBytes)
-    } else {
-        $Ui.DashMemoryBar.Visibility = 'Collapsed'
-        $Ui.DashMemoryText.Text = Get-PcText 'state.Error'
-    }
+    Update-PcLiveMeters
     $Ui.DashSystemTitle.Text = Get-PcText 'dashboard.systemTitle'
     $Ui.DashSystem.ItemsSource = @(foreach ($row in @(ConvertTo-PcSummaryRows $Data.Summary)) { New-PcItem @{ Title = $row.Label; Detail = $row.Value } })
     $tile = { param($t) New-PcItem @{ Badge = $t.Value; Title = $t.Label; Detail = $t.Note } }
@@ -798,6 +957,7 @@ function Show-PcDashboard($Data) {
     $Ui.DashChangesTitle.Text = Get-PcText 'dashboard.changesTitle'
     $Ui.DashChangesIntro.Text = Get-PcText 'dashboard.changesIntro'
     $Ui.DashboardPanel.Visibility = 'Visible'
+    Start-PcFadeIn $Ui.DashboardPanel
     Set-PcItems @(foreach ($c in @(ConvertTo-PcChangeCards @($Data.Changes))) { New-PcItem $c }) 'history.empty'
 }
 
@@ -1779,10 +1939,17 @@ function Set-PcStaticTexts {
     $Ui.ExportProfile.Content = Get-PcText 'button.exportProfile'
     Update-PcPresetBox
     Update-PcThemeBox
-    foreach ($page in 'Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Memory', 'Maintenance', 'Apps', 'Updates', 'Drivers', 'Devices', 'Security', 'Restore', 'History', 'About') {
-        $Ui["Nav$page"].Content = Get-PcText "nav.$($page.ToLowerInvariant())"
+    foreach ($page in $script:PcNavPages) {
+        $Ui["Nav${page}Text"].Text = Get-PcText "nav.$($page.ToLowerInvariant())"
     }
+    foreach ($group in 'Start', 'Optimize', 'System', 'PitCrew') {
+        $Ui["NavGroup$group"].Text = (Get-PcText "nav.group.$($group.ToLowerInvariant())").ToUpper()
+    }
+    $Ui.QuickSearchText.Text = Get-PcText 'search.hint'
+    $Ui.PaletteHint.Text = Get-PcText 'search.hint'
+    $Ui.PaletteFooter.Text = Get-PcText 'search.footer'
     $Ui.ModeText.Text = if ($script:PcIsAdmin) { Get-PcText 'mode.admin' } else { Get-PcText 'mode.readOnly' }
+    $Ui.ModeDot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $(if ($script:PcIsAdmin) { 'Good' } else { 'Warn' }))
     $banner = @()
     if (-not $script:PcIsAdmin) { $banner += Get-PcText 'banner.readOnly' }
     if ($script:PcOtherUser) { $banner += Get-PcText 'banner.otherUser' }
@@ -1808,13 +1975,23 @@ function Update-PcThemeBox {
     $script:PcThemeUpdating = $false
 }
 
+# Every page in the navigation (Nav<Name> and its text Nav<Name>Text in Window.xaml)
+$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Memory', 'Maintenance', 'Apps',
+    'Updates', 'Drivers', 'Devices', 'Security', 'Restore', 'History', 'About')
+
 function New-PcWindow {
     $xaml = [IO.File]::ReadAllText((Join-Path $Pc.Root 'src\UI\Window.xaml'))
     $window = ConvertFrom-PcXaml $xaml
     $script:Ui = @{ Window = $window }
-    foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav', 'NavDashboard', 'NavAnalysis', 'NavPerformance',
-        'NavPrivacy', 'NavExplorer', 'NavStartup', 'NavCleanup', 'NavMemory', 'NavMaintenance', 'NavApps', 'NavUpdates', 'NavDrivers', 'NavDevices', 'NavSecurity', 'NavRestore', 'NavHistory',
-        'NavAbout', 'PageTitle', 'PageIntro', 'RefreshButton', 'Banner', 'BannerText', 'MemoryBar', 'PageInfo', 'Items', 'EmptyText',
+    foreach ($page in $script:PcNavPages) { foreach ($name in "Nav$page", "Nav${page}Text") { $Ui[$name] = $window.FindName($name) } }
+    foreach ($name in 'NavGroupStart', 'NavGroupOptimize', 'NavGroupSystem', 'NavGroupPitCrew', 'ModeDot', 'QuickSearch', 'QuickSearchText', 'PageHost', 'PageInfoBox', 'EmptyBox',
+        'DashHeroStats', 'DashNowTitle', 'DashNowNote', 'DashCpuLabel', 'DashCpuValue', 'DashCpuBar', 'DashDiskLabel', 'DashDiskValue', 'DashDiskBar',
+        'DashBatteryRow', 'DashBatteryLabel', 'DashBatteryValue', 'DashBatteryBar',
+        'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter') {
+        $Ui[$name] = $window.FindName($name)
+    }
+    foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav',
+        'PageTitle', 'PageIntro', 'RefreshButton', 'Banner', 'BannerText', 'MemoryBar', 'PageInfo', 'Items', 'EmptyText',
         'PrimaryAction', 'SecondaryAction', 'SelectionText', 'Busy', 'StatusText', 'FilterBar', 'SearchBox', 'SearchHint', 'StatusFilter',
         'SelectVisible', 'ClearSelection', 'ExportProfile', 'PresetBox', 'LogoImage', 'AboutPanel', 'AboutIcon', 'AboutVersion', 'AboutTagline', 'AboutBeta',
         'AboutWhatTitle', 'AboutWhat', 'AboutFeaturesTitle', 'AboutFeatures', 'AboutGoalTitle', 'AboutGoal', 'AboutAuthorTitle',
@@ -1828,6 +2005,11 @@ function New-PcWindow {
         'AnalysisPanel', 'AnalysisProfilesTitle', 'AnalysisProfiles', 'AnalysisRun', 'AnalysisHint', 'AnalysisNotice', 'AnalysisSummary') {
         $Ui[$name] = $window.FindName($name)
     }
+
+    # The page note and the "nothing here" text sit in cards that show and hide with them
+    $visibility = [System.ComponentModel.DependencyPropertyDescriptor]::FromProperty([System.Windows.UIElement]::VisibilityProperty, [System.Windows.Controls.TextBlock])
+    $visibility.AddValueChanged($Ui.PageInfo, { $Ui.PageInfoBox.Visibility = $Ui.PageInfo.Visibility })
+    $visibility.AddValueChanged($Ui.EmptyText, { $Ui.EmptyBox.Visibility = $Ui.EmptyText.Visibility })
 
     # Theme: the one picked last time, otherwise follow Windows
     $savedTheme = Get-PcPreference 'Theme'
@@ -1874,9 +2056,28 @@ function New-PcWindow {
     })
     $Ui.Nav.Add_SelectionChanged({
         $item = $Ui.Nav.SelectedItem
-        if ($item) { Show-PcPage $item.Tag }
+        if (-not $item -or -not $item.Tag) { return }
+        $Ui.Nav.ScrollIntoView($item)
+        Show-PcPage $item.Tag
     })
     $Ui.SearchBox.Add_TextChanged({ Update-PcFilter })
+    # Quick search: Ctrl+K anywhere, or a click on the box at the top
+    $window.TaskbarItemInfo = New-Object System.Windows.Shell.TaskbarItemInfo
+    $Ui.QuickSearch.Add_Click({ Open-PcPalette })
+    $Ui.PaletteBox.Add_TextChanged({ Update-PcPalette })
+    $Ui.PaletteScrim.Add_MouseLeftButtonDown({ Close-PcPalette })
+    $Ui.PaletteList.Add_PreviewMouseLeftButtonUp({ Invoke-PcPaletteEntry $Ui.PaletteList.SelectedItem })
+    $window.Add_PreviewKeyDown({
+        param($s, $e)
+        if ($e.Key -eq 'K' -and [System.Windows.Input.Keyboard]::Modifiers -eq 'Control') { $e.Handled = $true; Open-PcPalette; return }
+        if ($Ui.PaletteLayer.Visibility -ne 'Visible') { return }
+        switch ($e.Key) {
+            'Escape' { $e.Handled = $true; Close-PcPalette }
+            'Down'   { $e.Handled = $true; Move-PcPaletteSelection 1 }
+            'Up'     { $e.Handled = $true; Move-PcPaletteSelection -1 }
+            'Return' { $e.Handled = $true; Invoke-PcPaletteEntry $Ui.PaletteList.SelectedItem }
+        }
+    })
     $Ui.StatusFilter.Add_SelectionChanged({
         if ($script:PcFilterUpdating -or -not $Ui.StatusFilter.SelectedItem) { return }
         $script:PcStatusFilter = [string]$Ui.StatusFilter.SelectedItem.Tag
@@ -1932,6 +2133,9 @@ function New-PcWindow {
     $timer.Add_Tick({
         Complete-PcJob
         Complete-PcUpdateCheck
+        # The dashboard's live measures, every tenth tick (two seconds)
+        $script:PcLiveTick = ($script:PcLiveTick + 1) % 10
+        if ($script:PcLiveTick -eq 0 -and $script:PcPage -eq 'dashboard' -and $Ui.DashboardPanel.IsVisible) { Update-PcLiveMeters }
         # The first-time question waits until the window is up and the first page has loaded
         if ($script:PcUpdateStartPending -and -not $script:PcJob -and $Ui.Window.IsVisible) {
             $script:PcUpdateStartPending = $false
@@ -1947,7 +2151,9 @@ function New-PcWindow {
     })
 
     Set-PcStaticTexts
-    $Ui.Nav.SelectedIndex = 0
+    # The first sample, so the processor's use is known by the time the dashboard shows
+    $script:PcLiveLast = try { Get-PcLiveSample } catch { $null }
+    $Ui.Nav.SelectedItem = $Ui.NavDashboard
     return $window
 }
 

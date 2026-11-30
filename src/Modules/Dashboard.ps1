@@ -351,6 +351,90 @@ function ConvertTo-PcTotalsTiles($Stats) {
     New-PcTile $Stats.tweaksApplied (Get-PcText 'dashboard.tile.tweaksApplied')
 }
 
+function ConvertTo-PcHeroStats($Data) {
+    # The three numbers next to the PC's name: free space on the Windows drive, PitCrew's changes
+    # still in place and the programs that start with Windows. A number that couldn't be read is left out.
+    $system = @($Data.Summary.Volumes | Where-Object { $_.Letter -eq $env:SystemDrive }) | Select-Object -First 1
+    if ($system) { New-PcTile (Format-PcBytes $system.FreeBytes) (Get-PcText 'dashboard.hero.free' -FormatArgs $system.Letter) }
+    $kept = @($Data.Changes | Where-Object { $_.Category -and $_.State -eq 'Applied' }).Count
+    New-PcTile $kept (Get-PcText 'dashboard.hero.changes')
+    if ($Data.Startup) { New-PcTile ($Data.Startup.Total - $Data.Startup.Off) (Get-PcText 'dashboard.hero.startup') }
+}
+
+# --- Live measures (the "Right now" card) ---------------------------------------------------------
+# Read straight from Windows, a few microseconds each, so the window can take them every two
+# seconds on its own thread; WMI would stall it.
+
+if (-not ('PitCrew.LiveInfo' -as [type])) {
+    Add-Type -Namespace PitCrew -Name LiveInfo -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+[StructLayout(LayoutKind.Sequential)]
+public struct PowerStatus { public byte ACLineStatus; public byte BatteryFlag; public byte BatteryLifePercent; public byte SystemStatusFlag; public int BatteryLifeTime; public int BatteryFullLifeTime; }
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetSystemPowerStatus(out PowerStatus status);
+[StructLayout(LayoutKind.Sequential)]
+public struct MemoryStatus { public uint Length; public uint MemoryLoad; public ulong TotalPhys; public ulong AvailPhys; public ulong TotalPageFile; public ulong AvailPageFile; public ulong TotalVirtual; public ulong AvailVirtual; public ulong AvailExtendedVirtual; }
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+'@
+}
+
+function Get-PcCpuTimes {
+    $idle = 0L; $kernel = 0L; $user = 0L
+    if (-not [PitCrew.LiveInfo]::GetSystemTimes([ref]$idle, [ref]$kernel, [ref]$user)) { return $null }
+    [pscustomobject]@{ Idle = $idle; Kernel = $kernel; User = $user }
+}
+
+function ConvertTo-PcCpuPercent($Before, $After) {
+    # Kernel time includes the idle time; busy is everything else
+    if (-not $Before -or -not $After) { return $null }
+    $total = ($After.Kernel - $Before.Kernel) + ($After.User - $Before.User)
+    if ($total -le 0) { return $null }
+    $busy = $total - ($After.Idle - $Before.Idle)
+    return [int][Math]::Round([Math]::Min(100, [Math]::Max(0, 100.0 * $busy / $total)))
+}
+
+function Get-PcLiveSample {
+    $memory = New-Object PitCrew.LiveInfo+MemoryStatus
+    $memory.Length = [Runtime.InteropServices.Marshal]::SizeOf($memory)
+    $mem = if ([PitCrew.LiveInfo]::GlobalMemoryStatusEx([ref]$memory)) {
+        [pscustomobject]@{ TotalBytes = [int64]$memory.TotalPhys; UsedBytes = [int64]($memory.TotalPhys - $memory.AvailPhys) }
+    }
+    $disk = try {
+        $d = New-Object IO.DriveInfo ($env:SystemDrive)
+        [pscustomobject]@{ Letter = $env:SystemDrive; TotalBytes = [int64]$d.TotalSize; FreeBytes = [int64]$d.AvailableFreeSpace }
+    } catch { $null }
+    $power = New-Object PitCrew.LiveInfo+PowerStatus
+    $battery = $null
+    # 128: no battery; 255: unknown
+    if ([PitCrew.LiveInfo]::GetSystemPowerStatus([ref]$power) -and $power.BatteryFlag -ne 128 -and $power.BatteryFlag -ne 255 -and $power.BatteryLifePercent -le 100) {
+        $battery = [pscustomobject]@{ Percent = [int]$power.BatteryLifePercent; Charging = $power.ACLineStatus -eq 1 }
+    }
+    [pscustomobject]@{ Cpu = Get-PcCpuTimes; Memory = $mem; Disk = $disk; Battery = $battery }
+}
+
+function ConvertTo-PcLiveMeters($Before, $Sample) {
+    # Each meter: Label, Value (text) and Percent (0-100), or $null when it couldn't be read
+    $meter = { param($Label, $Value, $Percent) [pscustomobject]@{ Label = $Label; Value = $Value; Percent = $Percent } }
+    $cpu = ConvertTo-PcCpuPercent $Before.Cpu $Sample.Cpu
+    [pscustomobject]@{
+        Cpu     = & $meter (Get-PcText 'dashboard.now.cpu') $(if ($null -ne $cpu) { Get-PcText 'dashboard.now.percent' -FormatArgs $cpu } else { '...' }) $(if ($null -ne $cpu) { $cpu } else { 0 })
+        Memory  = $(if ($Sample.Memory -and $Sample.Memory.TotalBytes -gt 0) {
+                $m = $Sample.Memory
+                & $meter (Get-PcText 'dashboard.now.memory') (Get-PcText 'dashboard.now.of' -FormatArgs (Format-PcBytes $m.UsedBytes), (Format-PcBytes $m.TotalBytes)) ([int][Math]::Round(100.0 * $m.UsedBytes / $m.TotalBytes))
+            })
+        Disk    = $(if ($Sample.Disk -and $Sample.Disk.TotalBytes -gt 0) {
+                $d = $Sample.Disk
+                & $meter (Get-PcText 'dashboard.now.disk' -FormatArgs $d.Letter) (Get-PcText 'dashboard.now.free' -FormatArgs (Format-PcBytes $d.FreeBytes), (Format-PcBytes $d.TotalBytes)) ([int][Math]::Round(100.0 * ($d.TotalBytes - $d.FreeBytes) / $d.TotalBytes))
+            })
+        Battery = $(if ($Sample.Battery) {
+                $b = $Sample.Battery
+                & $meter (Get-PcText 'dashboard.now.battery') $(if ($b.Charging) { Get-PcText 'dashboard.now.charging' -FormatArgs $b.Percent } else { Get-PcText 'dashboard.now.percent' -FormatArgs $b.Percent }) $b.Percent
+            })
+    }
+}
+
 # --- Everything at once (background job) ----------------------------------------------------------
 
 function Get-PcDashboard {
