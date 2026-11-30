@@ -694,6 +694,7 @@ try {
         foreach ($o in @($script:PcFilterOptions.Values | ForEach-Object { $_ }) | Sort-Object -Unique) { $used += "filter.$o" }
         foreach ($t in 'auto', 'light', 'dark') { $used += "theme.$t" }
         foreach ($a in $script:PcAccents.Keys) { $used += "accent.$a" }
+        foreach ($k in 'program', 'task', 'service', 'extension') { $used += "startup.part.$k" }
         foreach ($g in 'start', 'optimize', 'system', 'pitcrew') { $used += "nav.group.$g" }
         foreach ($k in 'page', 'tweak') { $used += "search.$k" }
         foreach ($p in 'restored', 'changed', 'missing', 'failed') { $used += "gamemode.off.plan.$p" }

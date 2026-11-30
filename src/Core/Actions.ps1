@@ -191,7 +191,8 @@ function Get-PcScheduledTaskEnabled([string]$Path, [string]$Name) {
     # $null only when the task doesn't exist; any other error (access denied) is raised, so a task
     # that can't be read isn't mistaken for a missing one and its undo record isn't dropped
     try {
-        $task = Get-ScheduledTask -TaskPath $Path -TaskName $Name -ErrorAction Stop
+        # Escaped: the cmdlet expands wildcards, and a name with [ ] would match another task or none
+        $task = Get-ScheduledTask -TaskPath ([WildcardPattern]::Escape($Path)) -TaskName ([WildcardPattern]::Escape($Name)) -ErrorAction Stop
     } catch {
         # "Not found" arrives as a CimJobException with category ObjectNotFound
         if ($_.CategoryInfo.Category -eq 'ObjectNotFound' -or $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') { return $null }

@@ -11,6 +11,15 @@
   the window, in two columns when it is wide, and lists every page.
 - **Appearance:** the gear at the top changes the interface size (90 to 125%, dialogs included) and
   the accent color (red, blue, green, purple, orange or pink); both are remembered.
+- **Startup page:** also lists the scheduled tasks that start a program at sign-in or boot (outside
+  Windows' own `\Microsoft\` folder), which can be turned off and on like the other entries; and,
+  read only, the automatic services that don't come from Microsoft and this account's browser
+  extensions in Chrome, Edge, Brave and Firefox. A filter shows one kind at a time.
+- **Maintenance:** two more repairs. "Reset the network settings" puts Winsock and TCP/IP back to
+  Windows' defaults and clears the DNS cache (a restart finishes it). "Reset Windows Update" stops its
+  services for a moment, renames the download folder (never deletes it) and starts them again;
+  catroot2 is renamed too only when no running service, such as AppLocker or Smart App Control,
+  needs the cryptographic service, which PitCrew never stops.
 - **Quick search (Ctrl+K):** finds a page or a setting by name, accents and case aside, and opens
   it (a setting opens its page with the list narrowed to it). It only opens pages: nothing is
   applied from it.

@@ -131,7 +131,22 @@ Test-Page 'driver search' { Invoke-PcSearchDrivers } { param($items) $Ui.EmptyTe
 Test-Page 'performance' { Show-PcPage 'performance' } { param($items) $items.Count -eq @($script:PcTweaks | Where-Object category -eq 'performance').Count }
 Test-Page 'privacy' { Show-PcPage 'privacy' } { param($items) $items.Count -eq @($script:PcTweaks | Where-Object category -eq 'privacy').Count }
 Test-Page 'explorer' { Show-PcPage 'explorer' } { param($items) $items.Count -eq @($script:PcTweaks | Where-Object category -eq 'explorer').Count }
-Test-Page 'startup' { Show-PcPage 'startup' } { param($items) $Ui.EmptyText.Visibility -eq 'Visible' -or $items.Count -gt 0 }
+Test-Page 'startup' { Show-PcPage 'startup' } {
+    param($items)
+    $kinds = $items | Group-Object { $_.Data.Kind } | ForEach-Object { '{0} {1}' -f $_.Count, $_.Name }
+    Write-Host "    $($kinds -join ', ')"
+    # Only programs and tasks can be ticked; every card knows its kind
+    $wrong = @($items | Where-Object { -not $_.Data.Kind -or ($_.Selectable -ne (@('program', 'task') -contains $_.Data.Kind)) })
+    ($Ui.EmptyText.Visibility -eq 'Visible' -or $items.Count -gt 0) -and $wrong.Count -eq 0 -and $Ui.PageInfo.Text -notlike 'startup.*'
+}
+Test-Page 'startup kinds filter' { $Ui.StatusFilter.SelectedItem = @($Ui.StatusFilter.Items | Where-Object Tag -eq 'startupServices')[0] } {
+    param($items)
+    $visible = @($items | Where-Object { Test-PcItemVisible $_ })
+    Write-Host "    services shown: $($visible.Count)"
+    $ok = @($visible | Where-Object { $_.Data.Kind -ne 'service' }).Count -eq 0
+    $Ui.StatusFilter.SelectedIndex = 0
+    $ok
+}
 Test-Page 'device power' { Show-PcPage 'devices' } {
     param($items)
     foreach ($i in $items) { Write-Host "    $($i.Title) | $($i.Detail) | $($i.Badge)" }

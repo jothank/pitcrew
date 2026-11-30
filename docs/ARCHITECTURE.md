@@ -321,6 +321,75 @@ app removal (through `Remove-PcAppxPackage`, which refuses to run under the test
 startup entries turned off the way Task Manager does. One area failing doesn't stop the others;
 the cards that went through are marked Done in place.
 
+## Startup page
+
+`Get-PcStartupEntries` (`src/Modules/Startup.ps1`) reads four kinds, each on its own so one that
+fails is named on the page and the rest still shows. Every card carries its kind in `Data.Kind`,
+which the kind filters and the Disable/Enable buttons use.
+
+- **Programs:** the Run keys and Startup folders, switched through `StartupApproved` exactly as
+  Task Manager does (nothing deleted, so the switch is its own undo).
+- **Scheduled tasks:** tasks with a sign-in or boot trigger that run a program, outside
+  `\Microsoft\` (Windows' own are never listed or changed). As an administrator every account's
+  tasks are listed, so the card names whose it is. The id carries path and name; before switching,
+  both are checked again (ordinal comparison, since `-like` follows the culture and Turkish would
+  not see `\MICROSOFT\` as `\Microsoft\*`; no wildcard characters, no `\` in the name), the task is
+  found again in the list by exact path and name, and that listed object is piped to
+  `Disable/Enable-ScheduledTask` through a wrapper that refuses to run under the test redirect, so
+  nothing is resolved again by a name that could match another task.
+- **Services:** automatic services whose program isn't Microsoft's, read only. Changing a service
+  can stop a driver or antivirus from working, so that stays in services.msc.
+- **Browser extensions:** this account's extensions in Chrome, Edge and Brave (profile folders
+  `Default` and `Profile *`, the newest version folder's `manifest.json`, `__MSG_` names looked up
+  in the default language) and Firefox (`extensions.json`, `app-profile` only). Themes and
+  component extensions (`location` 5 or 10 in the profile's preferences) are left out; an
+  extension turned off in the browser shows as off when the preferences say so. Files are read with
+  sharing, since the browser keeps them open, and anything unreadable is skipped. These files are
+  written by browsers and extensions, so the reading has limits: no links followed, a size cap
+  checked on the opened file (8 MB for preferences, 4 MB otherwise), at most 20 profiles, 300
+  extension folders and 300 Firefox add-ons, a language code that must look like one, a profile
+  folder redirected to a server not read, and 15 seconds in all (past that, extensions are reported
+  as not read). Read only, and skipped when PitCrew runs under another account than the signed-in
+  one (it would read that account's browsers).
+
+Only paths on a local drive are ever looked at (`Test-PcLocalPath`): a task or service pointing at
+`\\server\...`, a WebDAV name or a mapped network drive would make PitCrew connect there, signing in
+with its own (often administrator) account, and hang the page while the server doesn't answer. Such
+a program is shown as it is, without a publisher, and never called missing; neither is a bare name
+like `cmd.exe`, which wasn't looked up.
+
+## Network and Windows Update resets
+
+Two of the Maintenance tasks (`src/Modules/Maintenance.ps1`) change how Windows works rather than
+cleaning or checking, so each has its own confirmation saying what it costs.
+
+The network reset first saves today's settings as text in the data folder (`network\before-reset-
+<date-time>`: `netsh -c interface dump`, which `netsh -f` can replay, the Winsock catalog, the IP
+configuration, persistent routes and interface MTU and metrics); if that copy can't be written,
+nothing is reset. Then `netsh winsock reset` and `netsh int ip reset` (from the System folder
+Windows reports, not from `PATH`; netsh's own log goes next to the copy) and a DNS cache flush.
+Addresses are never released or renewed: that would cut the connection mid-run. `int ip reset`
+often stops at a few keys Windows protects after resetting the rest, so every outcome says to
+restart, with the same cautions (an address set by hand, a VPN that hooks into the network).
+
+`Reset-PcWindowsUpdate` waits instead when Windows is waiting for a restart or TrustedInstaller is
+running. Otherwise it stops the update services that are running (`wuauserv`, `bits`, `dosvc`),
+renames `SoftwareDistribution` (found through the Windows folder, not `%windir%`) to
+`SoftwareDistribution.bak-<date-time>` and starts again exactly what it stopped, in reverse order,
+even when something failed. A service is written down before it is stopped, so one that fails
+halfway is started again too, and the result texts are built only after every start was tried.
+Stopping goes through `sc.exe stop` (the service manager itself refuses while a dependent service
+runs, with no gap between check and stop) and waits at most a minute, as does starting, so a stuck
+service can't hang the job. Nothing is ever deleted: a service that won't stop or a file in use
+moves nothing (the rename is tried once more after stopping again whatever restarted), and a
+folder that is a link is left alone. `catroot2`, Windows' signature catalog database, is renamed
+the same way only when no running service depends on the Cryptographic Services: on Windows 11,
+AppLocker's identity service and filter (used by Smart App Control) usually do, and PitCrew never
+stops a service another one needs, so the folder stays and the result says why. Every call that
+touches the system goes through a wrapper whose first line is the test-redirect guard; a test reads
+each wrapper's source to check that before calling it, and the rest of the tests use fakes over a
+folder in the test data.
+
 ## Program updates
 
 `src/Modules/Updates.ps1` lists and updates installed programs through winget, Microsoft's package

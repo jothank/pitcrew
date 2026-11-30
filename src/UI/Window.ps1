@@ -441,7 +441,7 @@ $script:PcPreselected = @()
 $script:PcFilterOptions = @{
     tweaks  = @('all', 'available', 'notApplied', 'applied', 'partial', 'selected')
     apps    = @('all', 'installed', 'notInstalled', 'selected')
-    startup = @('all', 'on', 'off', 'selected')
+    startup = @('all', 'on', 'off', 'startupPrograms', 'startupTasks', 'startupServices', 'startupExtensions', 'selected')
     devices = @('all', 'canTurnOff', 'alwaysOn', 'selected')
     analysis = @('all', 'selected', 'areaTweak', 'areaCleanup', 'areaApp', 'areaStartup')
     updates = @('all', 'selected')
@@ -455,6 +455,8 @@ $script:PcFilterStates = @{
     areaTweak = 'AreaTweak'; areaCleanup = 'AreaCleanup'; areaApp = 'AreaApp'; areaStartup = 'AreaStartup'
     programsHere = 'elevated'; programsSettings = 'settings'
 }
+# Options that keep one kind of startup entry (Data.Kind on the Startup page's cards)
+$script:PcFilterKinds = @{ startupPrograms = 'program'; startupTasks = 'task'; startupServices = 'service'; startupExtensions = 'extension' }
 $script:PcStatusFilter = 'all'
 
 function Get-PcFilterKind([string]$Page) {
@@ -487,7 +489,11 @@ function Test-PcItemVisible($Item) {
         'all'       { }
         'available' { if ($Item.State -eq 'NotApplicable') { return $false } }
         'selected'  { if (-not $Item.IsSelected) { return $false } }
-        default     { if ($Item.State -ne $script:PcFilterStates[$script:PcStatusFilter]) { return $false } }
+        default {
+            if ($script:PcFilterKinds.ContainsKey($script:PcStatusFilter)) {
+                if (-not $Item.Data -or $Item.Data.Kind -ne $script:PcFilterKinds[$script:PcStatusFilter]) { return $false }
+            } elseif ($Item.State -ne $script:PcFilterStates[$script:PcStatusFilter]) { return $false }
+        }
     }
     $q = $Ui.SearchBox.Text.Trim()
     if (-not $q) { return $true }
@@ -1660,6 +1666,12 @@ function Invoke-PcRunMaintenance {
         $folder = Get-PcDriverBackupFolder
         if (-not (Confirm-PcAction (Get-PcText 'maintenance.confirmDriverBackup' -FormatArgs $folder))) { return }
     }
+    # The two resets change how Windows connects and updates: each says what it does before it runs
+    foreach ($reset in 'network-reset', 'update-reset') {
+        if (@($selected | Where-Object Id -eq $reset).Count -eq 0) { continue }
+        $key = if ($reset -eq 'network-reset') { 'maintenance.confirmNetworkReset' } else { 'maintenance.confirmUpdateReset' }
+        if (-not (Confirm-PcAction (Get-PcText $key))) { return }
+    }
     $work = { param($Sync, $Ids, $Folder) @(Invoke-PcMaintenance -Ids $Ids -Sync $Sync -DriverBackupFolder $Folder) }
     Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object Id); Folder = $folder } -Status (Get-PcText 'status.loading') -OnDone {
         param($r)
@@ -1723,33 +1735,65 @@ function Invoke-PcMemoryDiagnostic {
 
 # --- Startup apps ---------------------------------------------------------------------------------
 
+function ConvertTo-PcStartupCard($Entry) {
+    # Programs and tasks can be turned off here; services and extensions are shown only
+    $changeable = @('program', 'task') -contains $Entry.Kind
+    $kindText = switch ($Entry.Kind) {
+        'task'      { Get-PcText 'startup.kind.task' }
+        'service'   { Get-PcText 'startup.kind.service' }
+        'extension' { Get-PcText 'startup.kind.extension' -FormatArgs $Entry.Browser }
+        default     { [string]$Entry.Source }
+    }
+    # A task's folder, a browser's profile; the root folder of tasks says nothing
+    $where = if (@('task', 'extension') -contains $Entry.Kind -and $Entry.Source -ne '\') { [string]$Entry.Source } else { '' }
+    # Whose task it is: an administrator sees every account's
+    if ($Entry.Kind -eq 'task' -and $Entry.User) { $where = (@($where, $Entry.User) | Where-Object { $_ }) -join '  ·  ' }
+    $on = [bool]$Entry.Enabled
+    if ($Entry.Kind -eq 'service') {
+        $on = [bool]$Entry.Running
+        $badge = Get-PcText $(if ($Entry.Running) { 'startup.serviceRunning' } else { 'startup.serviceStopped' })
+        $badgeKind = if ($Entry.Running) { 'good' } else { 'neutral' }
+    } elseif ($Entry.Kind -eq 'extension') {
+        # An extension starts with the browser, not with Windows
+        $badge = Get-PcText $(if ($Entry.Enabled) { 'startup.extensionOn' } else { 'startup.extensionOff' })
+        $badgeKind = if ($Entry.Enabled) { 'good' } else { 'neutral' }
+    } else {
+        $badge = Get-PcText $(if ($Entry.Enabled) { 'startup.enabled' } else { 'startup.disabled' })
+        $badgeKind = if ($Entry.Enabled) { 'good' } else { 'neutral' }
+    }
+    @{
+        Id         = [string]$Entry.Id
+        State      = $(if ($on) { 'On' } else { 'Off' })
+        Title      = [string]$Entry.Name
+        Detail     = [string]$Entry.Command
+        Meta       = (@($kindText, $where, $Entry.Publisher) | Where-Object { $_ }) -join '  ·  '
+        Badge      = $badge
+        BadgeKind  = $badgeKind
+        Tag        = $(if (-not $changeable) { Get-PcText 'startup.shownOnly' } elseif (-not $Entry.TargetExists) { Get-PcText 'startup.missing' } else { '' })
+        TagKind    = $(if ($changeable) { 'warn' } else { 'neutral' })
+        Selectable = $changeable
+        Data       = [pscustomobject]@{ Enabled = [bool]$Entry.Enabled; Kind = [string]$Entry.Kind }
+    }
+}
+
 function Invoke-PcLoadStartup {
-    Start-PcJob -Work { param($Sync) Get-PcStartupItems } -Status (Get-PcText 'status.loading') -OnDone {
+    Start-PcJob -Work { param($Sync) Get-PcStartupEntries } -Status (Get-PcText 'status.loading') -OnDone {
         param($r)
         # A result for a page the user already left is dropped
         if ($script:PcPage -ne 'startup') { return }
-        Set-PcItems @(foreach ($s in $r) {
-            $meta = $s.Source
-            if ($s.Publisher) { $meta += '  ·  ' + $s.Publisher }
-            New-PcItem @{
-                Id        = $s.Id
-                State     = $(if ($s.Enabled) { 'On' } else { 'Off' })
-                Title     = $s.Name
-                Detail    = [string]$s.Command
-                Meta      = $meta
-                Badge     = $(if ($s.Enabled) { Get-PcText 'startup.enabled' } else { Get-PcText 'startup.disabled' })
-                BadgeKind = $(if ($s.Enabled) { 'good' } else { 'neutral' })
-                Tag       = $(if ($s.TargetExists) { '' } else { Get-PcText 'startup.missing' })
-                TagKind   = 'warn'
-                Data      = $s.Enabled
-            }
-        }) 'startup.empty'
+        $res = $r[-1]
+        $info = @(Get-PcText 'startup.info')
+        if (@($res.Failed).Count -gt 0) { $info += Get-PcText 'startup.partFailed' -FormatArgs ((@($res.Failed) | ForEach-Object { Get-PcText "startup.part.$_" }) -join ', ') }
+        if ($res.ExtensionsSkipped) { $info += Get-PcText 'startup.extensionsSkipped' }
+        Set-PcPageInfo ($info -join "`n`n")
+        Set-PcItems @(foreach ($e in @($res.Entries)) { if ($e) { New-PcItem (ConvertTo-PcStartupCard $e) } }) 'startup.empty'
     }
 }
 
 function Invoke-PcSetStartup([bool]$Enabled) {
-    # Same switch as Task Manager: nothing is deleted, so this is its own undo
-    $selected = @(Get-PcSelectedItems | Where-Object { [bool]$_.Data -ne $Enabled })
+    # Same switch as Task Manager: nothing is deleted, so this is its own undo. Services and
+    # browser extensions can't be ticked; checked again here all the same.
+    $selected = @(Get-PcSelectedItems | Where-Object { $_.Data -and @('program', 'task') -contains $_.Data.Kind -and [bool]$_.Data.Enabled -ne $Enabled })
     if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
     $work = {
         param($Sync, $Ids, $Enabled)
