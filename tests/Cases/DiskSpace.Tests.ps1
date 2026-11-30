@@ -424,10 +424,18 @@ Test-Case 'disk: duplicates are found by content; links, cloud-only and unreadab
         $cloud = Join-Path $tree 'o\cloud.bin'
         New-DupFile $cloud $small
         [IO.File]::SetAttributes($cloud, [IO.FileAttributes]::Offline)
-        $locks += [IO.File]::Open($cloud, 'Open', 'Read', 'None')
+        # A file just written can be held for a moment by the antivirus or the indexer: a few tries
+        $holdOpen = {
+            param($Path)
+            for ($try = 1; ; $try++) {
+                try { return [IO.File]::Open($Path, 'Open', 'Read', 'None') }
+                catch { if ($try -ge 20) { throw }; Start-Sleep -Milliseconds 250 }
+            }
+        }
+        $locks += & $holdOpen $cloud
         # In use by another program: can't be read, counted as skipped
         New-DupFile (Join-Path $tree 'l\locked.bin') $r1
-        $locks += [IO.File]::Open((Join-Path $tree 'l\locked.bin'), 'Open', 'Read', 'None')
+        $locks += & $holdOpen (Join-Path $tree 'l\locked.bin')
 
         $d = Find-PcDuplicateFiles -Root $tree -MinBytes 100KB
         Assert-Equal 3 @($d.Groups).Count 'three groups'

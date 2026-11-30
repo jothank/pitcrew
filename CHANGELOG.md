@@ -64,6 +64,11 @@
   administrator), Windows' own stability index for 30 days as a chart with the days of a Windows
   failure marked, the problems of those 30 days (apps that stopped, Windows failures, updates that
   failed) and startup times (as administrator). No score; nothing is recorded by PitCrew.
+- **Update programs, Windows Update and Store:** the search also asks Windows Update (following the
+  PC's own update source, as Settings does) for its software updates, listed with the programs and
+  filtered by source; drivers, new Windows versions and optional previews stay out. Installing them
+  has its own confirmation and tries a restore point first. Store apps are left to the Store: a
+  button opens its update page, so no Store terms are accepted on anyone's behalf.
 - **Update programs:** a new page that asks winget, Microsoft's package manager, which installed
   programs have a newer version, and updates the ones you tick in one go, winget itself last.
   PitCrew downloads nothing: winget fetches each installer from the publisher and checks the file.

@@ -189,9 +189,7 @@ function Set-PcAppearance([double]$Scale = 0, [string]$Accent = '') {
         $script:PcScale = $Scale
         Set-PcPreference 'Scale' ([string]$Scale).Replace(',', '.')
         Set-PcScale $Ui.Window.Content
-        # The smallest window keeps the same room for the content at any size
-        $Ui.Window.MinWidth = 940 * $Scale
-        $Ui.Window.MinHeight = 600 * [Math]::Min($Scale, 1.1)
+        Set-PcWindowMinimum $Ui.Window
     }
     if ($Accent -and $script:PcAccents.Contains($Accent)) {
         $script:PcAccent = $Accent
@@ -199,6 +197,16 @@ function Set-PcAppearance([double]$Scale = 0, [string]$Accent = '') {
         Set-PcTheme $script:PcThemeChoice
     }
     Update-PcAppearanceOptions
+}
+
+function Set-PcWindowMinimum($Window) {
+    # The smallest window keeps the same room for the content at any size, but never more than the
+    # screen has (a 1366x768 laptop at 125% has about 1093x575 to give)
+    $area = [System.Windows.SystemParameters]::WorkArea
+    $Window.MinWidth = [Math]::Min(940 * $script:PcScale, $area.Width)
+    $Window.MinHeight = [Math]::Min(600 * [Math]::Min($script:PcScale, 1.1), $area.Height)
+    if ($Window.Width -gt $area.Width) { $Window.Width = $area.Width }
+    if ($Window.Height -gt $area.Height) { $Window.Height = $area.Height }
 }
 
 function Set-PcScale($Element) {
@@ -230,8 +238,10 @@ function Initialize-PcDialogWindow($Dialog) {
     # Same colors and title bar as the main window; owned by it only once it is on screen
     Set-PcPalette $Dialog.Resources $script:PcTheme
     Set-PcScale $Dialog.Content
-    # A dialog with a set width grows with its content, or the bigger text would be cut
-    if (-not [double]::IsNaN($Dialog.Width) -and $Dialog.Width -gt 0) { $Dialog.Width = $Dialog.Width * $script:PcScale }
+    # A dialog with a set width grows with its content, or the bigger text would be cut; never past the screen
+    $area = [System.Windows.SystemParameters]::WorkArea
+    if (-not [double]::IsNaN($Dialog.Width) -and $Dialog.Width -gt 0) { $Dialog.Width = [Math]::Min($Dialog.Width * $script:PcScale, $area.Width) }
+    $Dialog.MaxHeight = $area.Height
     $Dialog.Add_SourceInitialized({ Set-PcTitleBarTheme $this $script:PcTheme })
     if ($Ui.Window -and $Ui.Window.IsVisible) { $Dialog.Owner = $Ui.Window } else { $Dialog.WindowStartupLocation = 'CenterScreen' }
 }
@@ -444,7 +454,7 @@ $script:PcFilterOptions = @{
     startup = @('all', 'on', 'off', 'startupPrograms', 'startupTasks', 'startupServices', 'startupExtensions', 'selected')
     devices = @('all', 'canTurnOff', 'alwaysOn', 'selected')
     analysis = @('all', 'selected', 'areaTweak', 'areaCleanup', 'areaApp', 'areaStartup')
-    updates = @('all', 'selected')
+    updates = @('all', 'updatesPrograms', 'updatesWindows', 'selected')
     programs = @('all', 'programsHere', 'programsSettings', 'selected')
     # Plus one option per category (kits.cat.<category>, filtered by Data.Category)
     kits    = @(@('all', 'notInstalled', 'installed') + @($script:PcKitCategories | ForEach-Object { "kits.cat.$_" }) + 'selected')
@@ -458,7 +468,7 @@ $script:PcFilterStates = @{
     programsHere = 'elevated'; programsSettings = 'settings'
 }
 # Options that keep one kind of startup entry (Data.Kind on the Startup page's cards)
-$script:PcFilterKinds = @{ startupPrograms = 'program'; startupTasks = 'task'; startupServices = 'service'; startupExtensions = 'extension' }
+$script:PcFilterKinds = @{ updatesPrograms = 'program'; updatesWindows = 'windows'; startupPrograms = 'program'; startupTasks = 'task'; startupServices = 'service'; startupExtensions = 'extension' }
 $script:PcStatusFilter = 'all'
 
 function Get-PcFilterKind([string]$Page) {
@@ -718,6 +728,7 @@ function Show-PcPage([string]$Page) {
     $Ui.DiskPanel.Visibility = 'Collapsed'
     $Ui.HealthCharts.Visibility = 'Collapsed'
     $Ui.KitsPanel.Visibility = 'Collapsed'
+    $Ui.StoreCard.Visibility = 'Collapsed'
     $Ui.MonitorPanel.Visibility = 'Collapsed'
     # The monitor reads only while its page is on screen
     if ($Page -ne 'monitor') { Stop-PcMonitorHere }
@@ -2842,7 +2853,7 @@ function Invoke-PcInstallKits {
     if (-not (Confirm-PcAction (Get-PcText 'kits.confirm' -FormatArgs $selected.Count))) { return }
     # Catalog ids only: the module looks each one up again and never passes anything else to winget
     $work = { param($Sync, $Ids) @(Install-PcKitApps -Ids $Ids -Sync $Sync) }
-    Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }) } -Status (Get-PcText 'status.installing') -Cancellable -OnDone {
+    Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }) } -Status (Get-PcText 'status.installingApps') -Cancellable -OnDone {
         param($r)
         $results = @($r | Where-Object { $_ })
         # "Already installed" is winget's reading of the uninstall list, so it is counted apart
@@ -2868,11 +2879,24 @@ function Invoke-PcInstallKits {
     }
 }
 
-# --- Program updates (src\Modules\Updates.ps1) ----------------------------------------------------
+# --- Program updates (src\Modules\Updates.ps1) and Windows Update (src\Modules\WindowsUpdate.ps1) ---
 
 function Show-PcUpdatesPage {
     $Ui.FilterBar.Visibility = 'Collapsed'
+    # Store apps: the Store updates them itself; this only opens its update page
+    $Ui.StoreCard.Visibility = 'Visible'
+    $Ui.StoreTitle.Text = Get-PcText 'store.title'
+    $Ui.StoreText.Text = Get-PcText 'store.text'
+    $Ui.StoreOpen.Content = Get-PcText 'store.button'
     Set-PcItems @() 'updates.searchHint'
+}
+
+function Open-PcStoreUpdates {
+    # As another account, the Store would open for that account
+    if ($script:PcOtherUser) { Show-PcMessage (Get-PcText 'store.otherUser'); return }
+    # A fixed address of the Store app, handed to the desktop's shell (as the signed-in user)
+    try { Start-Process -FilePath (Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe') -ArgumentList 'ms-windows-store://downloadsandupdates' }
+    catch { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message) 'Error' }
 }
 
 function ConvertTo-PcUpdateCard($Update) {
@@ -2884,25 +2908,60 @@ function ConvertTo-PcUpdateCard($Update) {
         Meta      = $(if ($Update.Truncated) { Get-PcText 'updates.truncated' } else { [string]$Update.Id })
         Tag       = $(if ($self) { Get-PcText 'updates.selfLast' } else { '' })
         IsEnabled = -not $Update.Truncated
-        Data      = $Update
+        Data      = [pscustomobject]@{ Kind = 'program'; Update = $Update }
+    }
+}
+
+function ConvertTo-PcWuCard($Offer) {
+    @{
+        Id      = 'wu|' + $Offer.Id
+        Title   = [string]$Offer.Title
+        # No size: Windows Update reports the largest download, often far more than what it fetches
+        Detail  = (@($Offer.Kb, $Offer.Category) | Where-Object { $_ }) -join '  ·  '
+        Meta    = Get-PcText 'updates.windowsSource'
+        Tag     = $(if ($Offer.Restart) { Get-PcText 'updates.restartNeeded' } else { '' })
+        TagKind = 'warn'
+        Data    = [pscustomobject]@{ Kind = 'windows'; Offer = $Offer }
     }
 }
 
 function Invoke-PcSearchUpdates {
-    Start-PcJob -Work { param($Sync) Get-PcProgramUpdates } -Status (Get-PcText 'status.searching') -OnDone {
+    # Both go online, so only on this click; each is searched on its own, and one that fails
+    # leaves the other's list
+    $work = {
+        param($Sync)
+        $programs = $null; $programsError = $null; $windows = @(); $windowsError = $null
+        try { $programs = Get-PcProgramUpdates } catch { $programsError = $_.Exception.Message }
+        if ($Sync) { $Sync.Status = Get-PcText 'updates.searchingWindows' }
+        # Paused in Settings: left as the person set it, not even searched
+        $paused = Get-PcWuPausedUntil
+        if (-not $paused) { try { $windows = @(Find-PcWindowsUpdates) } catch { $windowsError = $_.Exception.Message } }
+        [pscustomobject]@{ Programs = $programs; ProgramsError = $programsError; Windows = $windows; WindowsError = $windowsError; Paused = $paused }
+    }
+    Start-PcJob -Work $work -Status (Get-PcText 'status.searching') -OnDone {
         param($r)
         if ($script:PcPage -ne 'updates') { return }
         $res = $r[-1]
-        $updates = @($res.Updates | Where-Object { $_ })
+        $updates = @($res.Programs.Updates | Where-Object { $_ })
+        $windows = @($res.Windows | Where-Object { $_ })
         Update-PcStatusFilter 'updates'
         $Ui.SearchBox.Text = ''
-        $Ui.FilterBar.Visibility = if ($updates.Count -gt 0) { 'Visible' } else { 'Collapsed' }
+        $Ui.FilterBar.Visibility = if ($updates.Count + $windows.Count -gt 0) { 'Visible' } else { 'Collapsed' }
         # Part of winget's list couldn't be read: said so, never taken for "nothing to update"
-        Set-PcPageInfo $(if ($res.Complete) { '' } else { Get-PcText 'updates.incomplete' })
-        # Nothing comes ticked: each update is the user's choice
-        $emptyKey = if (-not $res.Complete) { 'updates.incomplete' } elseif ($res.PinnedOnly) { 'updates.nonePinned' } else { 'updates.none' }
-        Set-PcItems @(foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }) $emptyKey
-        if ($updates.Count -gt 0) { $Ui.StatusText.Text = Get-PcText 'updates.found' -FormatArgs $updates.Count }
+        $info = @()
+        if ($res.ProgramsError) { $info += Get-PcText 'updates.programsFailed' -FormatArgs $res.ProgramsError }
+        elseif (-not $res.Programs.Complete) { $info += Get-PcText 'updates.incomplete' }
+        if ($res.Paused) { $info += Get-PcText 'updates.windowsPaused' -FormatArgs ([datetime]$res.Paused).ToString('d') }
+        elseif ($res.WindowsError) { $info += Get-PcText 'updates.windowsFailed' -FormatArgs $res.WindowsError }
+        elseif ($windows.Count -eq 0) { $info += Get-PcText 'updates.windowsNone' }
+        Set-PcPageInfo ($info -join "`n")
+        # Nothing comes ticked: each update is the person's choice
+        $emptyKey = if ($res.ProgramsError) { 'updates.nothingFound' } elseif ($res.Programs -and -not $res.Programs.Complete) { 'updates.incomplete' } elseif ($res.Programs.PinnedOnly) { 'updates.nonePinned' } else { 'updates.none' }
+        Set-PcItems @(
+            foreach ($w in $windows) { New-PcItem (ConvertTo-PcWuCard $w) }
+            foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }
+        ) $emptyKey
+        if ($updates.Count + $windows.Count -gt 0) { $Ui.StatusText.Text = Get-PcText 'updates.foundBoth' -FormatArgs $updates.Count, $windows.Count }
     }
 }
 
@@ -2914,28 +2973,83 @@ function Get-PcUpdateResultText($Result) {
     return Get-PcText "updates.result.$($Result.Result)"
 }
 
+function Get-PcWuResultText($Result) {
+    if ($Result.Result -eq 'failed') { return Get-PcText 'wu.result.failed' -FormatArgs $(if ($null -ne $Result.HResult) { '0x{0:X8}' -f [int]$Result.HResult } else { '?' }) }
+    return Get-PcText "wu.result.$($Result.Result)"
+}
+
 function Invoke-PcUpdatePrograms {
     $selected = @(Get-PcSelectedItems)
     if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
-    if (-not (Confirm-PcAction (Get-PcText 'updates.confirm' -FormatArgs $selected.Count))) { return }
+    $programs = @($selected | Where-Object { $_.Data -and $_.Data.Kind -eq 'program' })
+    $windows = @($selected | Where-Object { $_.Data -and $_.Data.Kind -eq 'windows' })
+    # Each kind says what it does before anything runs
+    if ($programs.Count -gt 0 -and -not (Confirm-PcAction (Get-PcText 'updates.confirm' -FormatArgs $programs.Count))) { return }
+    if ($windows.Count -gt 0 -and -not (Confirm-PcAction (Get-PcText 'updates.confirmWindows' -FormatArgs $windows.Count))) { return }
     $names = @{}
-    foreach ($s in $selected) { $names[[string]$s.Id] = $s.Title }
-    $work = { param($Sync, $Ids, $Names) @(Update-PcPrograms -Ids $Ids -Names $Names -Sync $Sync) }
-    Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }); Names = $names } -Status (Get-PcText 'status.installing') -OnDone {
+    foreach ($s in $programs) { $names[[string]$s.Id] = $s.Title }
+    $work = {
+        param($Sync, $Ids, $Names, $WuIds)
+        $out = [pscustomobject]@{ Programs = @(); Windows = @(); WindowsError = $null }
+        if (@($Ids).Count -gt 0) { $out.Programs = @(Update-PcPrograms -Ids $Ids -Names $Names -Sync $Sync) }
+        if (@($WuIds).Count -gt 0) {
+            if (@($out.Programs | Where-Object Result -eq 'restarting').Count -gt 0) {
+                # An installer is restarting the PC: Windows updates wait for next time
+                $out.Windows = @(foreach ($id in $WuIds) { [pscustomobject]@{ Id = $id; Title = $id; Result = 'skipped'; HResult = $null; Restart = $false; RestorePoint = $null } })
+            } else {
+                try {
+                    Assert-PcDataTrusted
+                    # A point to go back to, only when something is about to be installed and Windows allows it
+                    $point = { if ($Sync) { $Sync.Status = Get-PcText 'status.creatingRestorePoint' }; New-PcRestorePoint -Description ('PitCrew {0:yyyy-MM-dd HH:mm} Windows Update' -f (Get-Date)) }
+                    $out.Windows = @(Install-PcWindowsUpdates -Ids $WuIds -Sync $Sync -BeforeInstall $point)
+                } catch { $out.WindowsError = $_.Exception.Message }
+            }
+        }
+        $out
+    }
+    $arguments = @{ Ids = @($programs | ForEach-Object { [string]$_.Id }); Names = $names; WuIds = @($windows | ForEach-Object { [string]$_.Data.Offer.Id }) }
+    Start-PcJob -Work $work -Arguments $arguments -Status (Get-PcText 'status.updating') -OnDone {
         param($r)
-        $results = @($r | Where-Object { $_ })
-        # "Worked" only for what is really on the new version now
-        $ok = @($results | Where-Object { @('updated', 'restartToFinish', 'restarting', 'upToDate') -contains $_.Result }).Count
-        $lines = @(Get-PcText 'updates.done' -FormatArgs $ok, ($results.Count - $ok))
-        $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcUpdateResultText $_) })
+        $res = $r[-1]
+        $lines = @()
+        $results = @($res.Programs | Where-Object { $_ })
+        if ($results.Count -gt 0) {
+            # "Worked" only for what is really on the new version now
+            $ok = @($results | Where-Object { @('updated', 'restartToFinish', 'restarting', 'upToDate') -contains $_.Result }).Count
+            $lines += Get-PcText 'updates.done' -FormatArgs $ok, ($results.Count - $ok)
+            $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcUpdateResultText $_) })
+        }
+        $wu = @($res.Windows | Where-Object { $_ })
+        if ($res.WindowsError) {
+            if ($lines) { $lines += '' }
+            $lines += Get-PcText 'updates.windowsInstallFailed' -FormatArgs $res.WindowsError
+        }
+        if ($wu.Count -gt 0) {
+            if ($lines) { $lines += '' }
+            $wuOk = @($wu | Where-Object { @('installed', 'installedWithErrors') -contains $_.Result }).Count
+            $lines += Get-PcText 'wu.done' -FormatArgs $wuOk, ($wu.Count - $wuOk)
+            $lines += @($wu | ForEach-Object { '{0}: {1}' -f $_.Title, (Get-PcWuResultText $_) })
+            # Only when an install was really attempted
+            $attempt = @($wu | Where-Object { $null -ne $_.RestorePoint } | Select-Object -First 1)
+            if ($attempt) { $lines += Get-PcText $(if ($attempt[0].RestorePoint) { 'updates.restorePointOk' } else { 'updates.restorePointNo' }) }
+            if (@($wu | Where-Object Restart).Count -gt 0) { $lines += Get-PcText 'msg.reboot' }
+        }
         # The cards that went through are marked in place; searching again goes online, so it waits for a click
         if ($script:PcPage -eq 'updates') {
             foreach ($item in @($Ui.Items.ItemsSource)) {
-                $res = $results | Where-Object { $_.Id -eq $item.Id } | Select-Object -First 1
-                if (-not $res) { continue }
-                $done = @('updated', 'restartToFinish', 'restarting', 'upToDate') -contains $res.Result
-                $item.Badge = Get-PcUpdateResultText $res
-                $item.BadgeKind = $(if ($res.Result -eq 'updated' -or $res.Result -eq 'upToDate') { 'good' } else { 'warn' })
+                if ($item.Data -and $item.Data.Kind -eq 'windows') {
+                    $x = $wu | Where-Object { $_.Id -eq $item.Data.Offer.Id } | Select-Object -First 1
+                    if (-not $x) { continue }
+                    $done = @('installed', 'installedWithErrors') -contains $x.Result
+                    $item.Badge = Get-PcWuResultText $x
+                    $item.BadgeKind = $(if ($x.Result -eq 'installed') { 'good' } else { 'warn' })
+                } else {
+                    $x = $results | Where-Object { $_.Id -eq $item.Id } | Select-Object -First 1
+                    if (-not $x) { continue }
+                    $done = @('updated', 'restartToFinish', 'restarting', 'upToDate') -contains $x.Result
+                    $item.Badge = Get-PcUpdateResultText $x
+                    $item.BadgeKind = $(if ($x.Result -eq 'updated' -or $x.Result -eq 'upToDate') { 'good' } else { 'warn' })
+                }
                 if ($done) { $item.IsSelected = $false; $item.IsEnabled = $false }
             }
             Update-PcSelectionCount
@@ -3091,7 +3205,7 @@ function New-PcWindow {
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
         'DiskMapBox', 'DiskMap', 'DiskCompareCard', 'DiskCompareTitle', 'DiskCompareNote', 'DiskChanges', 'DiskFindDups', 'DiskDupTitle', 'DiskDupNote', 'DiskDups', 'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
-        'KitsPanel', 'KitsTitle', 'KitTiles', 'MonitorPanel', 'MonitorTop', 'MonitorMid', 'MonCpuCard', 'MonMemCard', 'MonGpuCard', 'MonNetCard', 'MonDiskCard', 'MonCpuValue', 'MonCpuTitle', 'MonCpuBar', 'MonCoresTitle', 'MonCores', 'MonSystem', 'MonMemValue', 'MonMemTitle', 'MonMemBar', 'MonMemText', 'MonMemCommit',
+        'KitsPanel', 'KitsTitle', 'KitTiles', 'StoreCard', 'StoreTitle', 'StoreText', 'StoreOpen', 'MonitorPanel', 'MonitorTop', 'MonitorMid', 'MonCpuCard', 'MonMemCard', 'MonGpuCard', 'MonNetCard', 'MonDiskCard', 'MonCpuValue', 'MonCpuTitle', 'MonCpuBar', 'MonCoresTitle', 'MonCores', 'MonSystem', 'MonMemValue', 'MonMemTitle', 'MonMemBar', 'MonMemText', 'MonMemCommit',
         'MonGpuValue', 'MonGpuTitle', 'MonGpuBar', 'MonGpuName', 'MonEngines', 'MonGpuMem', 'MonNetTitle', 'MonNet', 'MonNetEmpty', 'MonDiskTitle', 'MonDisks', 'MonProcTitle', 'MonProcNote',
         'MonProcHeadName', 'MonProcHeadPid', 'MonProcHeadCpu', 'MonProcHeadMem', 'MonProcs', 'MonNote',  'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
         $Ui[$name] = $window.FindName($name)
@@ -3127,11 +3241,8 @@ function New-PcWindow {
     $script:PcScale = if ([double]::TryParse([string](Get-PcPreference 'Scale'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$savedScale) -and
         $script:PcScales -contains $savedScale) { $savedScale } else { 1.0 }
     Set-PcTheme $script:PcThemeChoice
-    if ($script:PcScale -ne 1.0) {
-        Set-PcScale $window.Content
-        $window.MinWidth = 940 * $script:PcScale
-        $window.MinHeight = 600 * [Math]::Min($script:PcScale, 1.1)
-    }
+    if ($script:PcScale -ne 1.0) { Set-PcScale $window.Content }
+    Set-PcWindowMinimum $window
     $window.Add_SourceInitialized({
         Set-PcTitleBarTheme $Ui.Window $script:PcTheme
         Register-PcSessionEndHook $Ui.Window
@@ -3292,6 +3403,7 @@ function New-PcWindow {
     $Ui.DiskMapBox.Add_SizeChanged({ Show-PcDiskMap })
     $Ui.DiskMap.Add_MouseLeftButtonUp({ param($s, $e) Invoke-PcDiskMapClick $e.OriginalSource })
     $Ui.DiskFindDups.Add_Click({ Invoke-PcFindDuplicates })
+    $Ui.StoreOpen.Add_Click({ Open-PcStoreUpdates })
     # A copy shown selected in Explorer; a changed folder opened
     $Ui.DiskDups.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
             param($s, $e)

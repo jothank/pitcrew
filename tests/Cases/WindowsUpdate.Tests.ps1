@@ -41,10 +41,24 @@ try {
         Assert-Equal 0 @(Install-PcWindowsUpdates -Ids @()).Count 'nothing asked, nothing done'
     }
 
+    Test-Case 'Windows Update: an update that may ask a question is left out, and installing checks again before downloading' {
+        $asks = New-WuFake 'q1' 'Update that asks'
+        $asks.InstallationBehavior = [pscustomobject]@{ RebootBehavior = 0; CanRequestUserInput = $true }
+        function script:Search-PcWuSoftware { @{ Session = $null; Updates = @($asks, (New-WuFake 'a1' '2026-11 Cumulative Update for Windows 11')) } }
+        Assert-Equal 'a1' ((@(Find-PcWindowsUpdates) | ForEach-Object Id) -join ',') 'the one that asks is not offered'
+        # Something offered: the second guard stops it before any download in tests
+        $threw = $false
+        try { [void](@(Install-PcWindowsUpdates -Ids @('a1'))) } catch { $threw = $_.Exception.Message -like 'Refusing*' }
+        Assert-True $threw 'refused before downloading'
+        $paused = Get-PcWuPausedUntil
+        Assert-True ($null -eq $paused -or $paused -is [datetime]) 'the pause is read as a date or nothing'
+    }
+
     Test-Case 'Windows Update: the real search refuses to run in tests' {
+        Assert-True ([bool]$Pc.RegistryRedirect) 'the test redirect is on before the real search is called'
         $first = @($script:WuSaved.ToString() -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' }) | Select-Object -First 1
         Assert-True ($first -like 'Assert-PcRealSystem *') "the guard comes first (first line: $first)"
-        if ($first -like 'Assert-PcRealSystem *') {
+        if ($first -like 'Assert-PcRealSystem *' -and $Pc.RegistryRedirect) {
             $threw = $false
             try { [void](& $script:WuSaved) } catch { $threw = $_.Exception.Message -like 'Refusing*' }
             Assert-True $threw 'refused'

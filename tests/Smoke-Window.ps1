@@ -28,7 +28,8 @@ $dataBefore = Get-DataFolderPrint
 $window = New-PcWindow
 $Ui.Timer.Stop()
 
-function Wait-PcJob([int]$TimeoutSec = 300) {
+# The updates search asks winget (up to 5 minutes) and then Windows Update
+function Wait-PcJob([int]$TimeoutSec = 600) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ($script:PcJob -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200; Complete-PcJob }
     if ($script:PcJob) { throw 'job timed out' }
@@ -114,14 +115,16 @@ Test-Page 'updates page waits for a click' { Show-PcPage 'updates' } {
     param($items)
     # Searching goes online, so opening the page runs nothing
     $items.Count -eq 0 -and -not $script:PcJob -and $Ui.EmptyText.Visibility -eq 'Visible' -and $Ui.EmptyText.Text -notlike 'updates.*' -and
-        $Ui.SecondaryAction.IsEnabled -and $Ui.FilterBar.Visibility -eq 'Collapsed'
+        $Ui.SecondaryAction.IsEnabled -and $Ui.FilterBar.Visibility -eq 'Collapsed' -and $Ui.StoreCard.Visibility -eq 'Visible' -and $Ui.StoreText.Text -notlike 'store.*'
 }
 Test-Page 'updates search (read only)' { Invoke-PcSearchUpdates } {
     param($items)
     foreach ($i in $items | Select-Object -First 8) { Write-Host "    $($i.Title) | $($i.Detail) | $($i.Meta)" }
-    Write-Host "    status '$($Ui.StatusText.Text)', $($items.Count) programs, ticked $(@($items | Where-Object IsSelected).Count)"
-    # Nothing comes ticked; with winget missing the page says so instead of a list
-    @($items | Where-Object IsSelected).Count -eq 0 -and ($items.Count -gt 0 -or $Ui.EmptyText.Visibility -eq 'Visible')
+    $kinds = ($items | Group-Object { $_.Data.Kind } | ForEach-Object { '{0} {1}' -f $_.Count, $_.Name }) -join ', '
+    Write-Host "    status '$($Ui.StatusText.Text)', $kinds, ticked $(@($items | Where-Object IsSelected).Count), note '$($Ui.PageInfo.Text -replace "`n", ' | ')'"
+    # Nothing comes ticked; with winget missing the page says so instead of a list; every card says where it comes from
+    @($items | Where-Object IsSelected).Count -eq 0 -and ($items.Count -gt 0 -or $Ui.EmptyText.Visibility -eq 'Visible') -and
+        @($items | Where-Object { @('program', 'windows') -notcontains $_.Data.Kind }).Count -eq 0 -and $Ui.PageInfo.Text -notlike '*updates.*'
 }
 Test-Page 'leaving dashboard' { Show-PcPage 'maintenance' } { param($items) $Ui.DashboardPanel.Visibility -eq 'Collapsed' -and $Ui.AnalysisPanel.Visibility -eq 'Collapsed' }
 Test-Page 'cleanup' { Show-PcPage 'cleanup' } { param($items) $items.Count -eq @($script:PcCleanupTargets).Count }
@@ -250,11 +253,11 @@ Test-Page 'appearance' { Update-PcAppearanceOptions; ($Ui.AccentOptions.Children
     $accent = $Ui.Window.Resources['Accent'].Color.ToString()
     $scale = $Ui.Window.Content.LayoutTransform.ScaleX
     $saved = '{0}/{1}' -f (Get-PcPreference 'Accent'), (Get-PcPreference 'Scale')
-    $ok = $accent -eq ('#FF' + $script:PcAccents.blue[$script:PcTheme].Accent.TrimStart('#')) -and $scale -eq 1.25 -and $Ui.Window.MinWidth -eq 940 * 1.25 -and $saved -eq 'blue/1.25' -and
+    $ok = $accent -eq ('#FF' + $script:PcAccents.blue[$script:PcTheme].Accent.TrimStart('#')) -and $scale -eq 1.25 -and $Ui.Window.MinWidth -eq [Math]::Min(940 * 1.25, [System.Windows.SystemParameters]::WorkArea.Width) -and $saved -eq 'blue/1.25' -and
         $Ui.ScaleOptions.Children.Count -eq $script:PcScales.Count -and $Ui.AccentOptions.Children.Count -eq $script:PcAccents.Count
     Set-PcAppearance -Scale 1.0 -Accent 'red'
     Write-Host "    accent $accent, scale $scale, saved '$saved', back to $($Ui.Window.Resources['Accent'].Color) at $($Ui.Window.Content.LayoutTransform.Value.M11)"
-    $ok -and $Ui.Window.Content.LayoutTransform.Value.IsIdentity -and $Ui.Window.MinWidth -eq 940 -and (Get-PcPreference 'Accent') -eq 'red'
+    $ok -and $Ui.Window.Content.LayoutTransform.Value.IsIdentity -and $Ui.Window.MinWidth -eq [Math]::Min(940, [System.Windows.SystemParameters]::WorkArea.Width) -and (Get-PcPreference 'Accent') -eq 'red'
 }
 $startLanguage = $Pc.Language
 Test-Page 'language box remembers' {

@@ -826,6 +826,19 @@
                 </DockPanel>
               </Grid>
             </Border>
+            <!-- Update programs page: the Store updates its own apps; this only opens its update page -->
+            <Border x:Name="StoreCard" Style="{StaticResource AboutCard}" Visibility="Collapsed">
+              <DockPanel>
+                <Button x:Name="StoreOpen" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="14,7" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="11" Background="{DynamicResource AccentSoft}" Margin="0,0,14,0" VerticalAlignment="Top">
+                  <TextBlock Text="&#xE719;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="StoreTitle" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                  <TextBlock x:Name="StoreText" Foreground="{DynamicResource Muted}" FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
             <!-- Live monitor (src\Modules\Monitor.ps1): read every 2 s while on screen; rows are PitCrew.ListItem
                  (Title, Detail, Badge, Meta, Level = 0-100) -->
             <StackPanel x:Name="MonitorPanel" Visibility="Collapsed">
