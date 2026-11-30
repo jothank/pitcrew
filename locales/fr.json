@@ -827,5 +827,14 @@
   "programs.why.weakKey": "Des utilisateurs sans droits d'administrateur peuvent modifier cette clé : elle n'est donc pas mise en quarantaine.",
   "programs.quarantinedPartial": "{0} clé(s) du registre n'ont pu être supprimées qu'en partie ; leur copie complète est en quarantaine.",
   "quarantine.partial": "Supprimé en partie",
-  "quarantine.result.otherUser": "appartient à un autre compte ; restaurez-le connecté avec ce compte"
+  "quarantine.result.otherUser": "appartient à un autre compte ; restaurez-le connecté avec ce compte",
+  "appearance.title": "Apparence",
+  "appearance.size": "Taille de l'interface",
+  "appearance.accent": "Couleur d'accentuation",
+  "accent.red": "Rouge",
+  "accent.blue": "Bleu",
+  "accent.green": "Vert",
+  "accent.purple": "Violet",
+  "accent.orange": "Orange",
+  "accent.pink": "Rose"
 }

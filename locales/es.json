@@ -827,5 +827,14 @@
   "programs.why.weakKey": "Usuarios sin derechos de administrador pueden cambiar esta clave, así que no se mueve a la cuarentena.",
   "programs.quarantinedPartial": "{0} clave(s) del registro solo se pudieron quitar en parte; su copia completa está en la cuarentena.",
   "quarantine.partial": "Quitado en parte",
-  "quarantine.result.otherUser": "es de otra cuenta; restáuralo iniciando sesión con esa cuenta"
+  "quarantine.result.otherUser": "es de otra cuenta; restáuralo iniciando sesión con esa cuenta",
+  "appearance.title": "Apariencia",
+  "appearance.size": "Tamaño de la interfaz",
+  "appearance.accent": "Color de énfasis",
+  "accent.red": "Rojo",
+  "accent.blue": "Azul",
+  "accent.green": "Verde",
+  "accent.purple": "Morado",
+  "accent.orange": "Naranja",
+  "accent.pink": "Rosa"
 }

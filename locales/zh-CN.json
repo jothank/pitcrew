@@ -827,5 +827,14 @@
   "programs.why.weakKey": "没有管理员权限的用户也可以修改此注册表项，因此不会将其移入隔离区。",
   "programs.quarantinedPartial": "有 {0} 个注册表项只能部分删除；其完整副本在隔离区中。",
   "quarantine.partial": "已部分删除",
-  "quarantine.result.otherUser": "属于另一个账户；请用该账户登录后还原"
+  "quarantine.result.otherUser": "属于另一个账户；请用该账户登录后还原",
+  "appearance.title": "外观",
+  "appearance.size": "界面大小",
+  "appearance.accent": "强调色",
+  "accent.red": "红色",
+  "accent.blue": "蓝色",
+  "accent.green": "绿色",
+  "accent.purple": "紫色",
+  "accent.orange": "橙色",
+  "accent.pink": "粉色"
 }

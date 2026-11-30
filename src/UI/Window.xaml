@@ -509,6 +509,23 @@
 
       <!-- Top bar: quick search (Ctrl+K), language and theme -->
       <DockPanel Grid.Row="0" Margin="28,18,28,0">
+        <!-- Appearance: interface size and accent color, in a small panel under the gear -->
+        <Grid DockPanel.Dock="Right" Margin="8,0,0,0">
+          <Button x:Name="AppearanceButton" Style="{StaticResource LinkButton}" Padding="10,8" VerticalAlignment="Center">
+            <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Body}"/>
+          </Button>
+          <Popup x:Name="AppearancePopup" Placement="Bottom" HorizontalOffset="-250" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" CornerRadius="14" Padding="18,16" Width="300" Margin="8">
+              <StackPanel>
+                <TextBlock x:Name="AppearanceTitle" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,0,12"/>
+                <TextBlock x:Name="AppearanceSizeLabel" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,6"/>
+                <UniformGrid x:Name="ScaleOptions" Rows="1" Margin="0,0,0,14"/>
+                <TextBlock x:Name="AppearanceAccentLabel" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,8"/>
+                <WrapPanel x:Name="AccentOptions"/>
+              </StackPanel>
+            </Border>
+          </Popup>
+        </Grid>
         <ComboBox x:Name="ThemeBox" DockPanel.Dock="Right" Style="{StaticResource TopBox}"/>
         <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" Style="{StaticResource TopBox}"/>
         <!-- While game mode is on, on every page; a click opens its page -->

@@ -827,5 +827,14 @@
   "programs.why.weakKey": "Этот раздел могут изменять пользователи без прав администратора, поэтому он не перемещается в карантин.",
   "programs.quarantinedPartial": "Ключи реестра, удалённые лишь частично: {0}; их полная копия — в карантине.",
   "quarantine.partial": "Удалено частично",
-  "quarantine.result.otherUser": "принадлежит другой учётной записи; восстановите, войдя под ней"
+  "quarantine.result.otherUser": "принадлежит другой учётной записи; восстановите, войдя под ней",
+  "appearance.title": "Оформление",
+  "appearance.size": "Размер интерфейса",
+  "appearance.accent": "Цвет акцента",
+  "accent.red": "Красный",
+  "accent.blue": "Синий",
+  "accent.green": "Зелёный",
+  "accent.purple": "Фиолетовый",
+  "accent.orange": "Оранжевый",
+  "accent.pink": "Розовый"
 }

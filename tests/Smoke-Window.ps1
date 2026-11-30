@@ -196,6 +196,17 @@ Test-Page 'theme box remembers' { $Ui.ThemeBox.SelectedIndex = 2 } {
     Write-Host "    saved '$saved', back to '$(Get-PcPreference 'Theme')'"
     $ok -and (Get-PcPreference 'Theme') -eq 'auto'
 }
+Test-Page 'appearance' { Update-PcAppearanceOptions; ($Ui.AccentOptions.Children | Where-Object Tag -eq 'blue').RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))); Set-PcAppearance -Scale 1.25 } {
+    param($items)
+    $accent = $Ui.Window.Resources['Accent'].Color.ToString()
+    $scale = $Ui.Window.Content.LayoutTransform.ScaleX
+    $saved = '{0}/{1}' -f (Get-PcPreference 'Accent'), (Get-PcPreference 'Scale')
+    $ok = $accent -eq ('#FF' + $script:PcAccents.blue[$script:PcTheme].Accent.TrimStart('#')) -and $scale -eq 1.25 -and $Ui.Window.MinWidth -eq 940 * 1.25 -and $saved -eq 'blue/1.25' -and
+        $Ui.ScaleOptions.Children.Count -eq $script:PcScales.Count -and $Ui.AccentOptions.Children.Count -eq $script:PcAccents.Count
+    Set-PcAppearance -Scale 1.0 -Accent 'red'
+    Write-Host "    accent $accent, scale $scale, saved '$saved', back to $($Ui.Window.Resources['Accent'].Color) at $($Ui.Window.Content.LayoutTransform.Value.M11)"
+    $ok -and $Ui.Window.Content.LayoutTransform.Value.IsIdentity -and $Ui.Window.MinWidth -eq 940 -and (Get-PcPreference 'Accent') -eq 'red'
+}
 $startLanguage = $Pc.Language
 Test-Page 'language box remembers' {
     $other = @($Ui.LanguageBox.Items | Where-Object { $_.Tag -ne $startLanguage })[0]

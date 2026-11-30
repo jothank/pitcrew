@@ -827,5 +827,14 @@
   "programs.why.weakKey": "Yönetici hakları olmayan kullanıcılar bu anahtarı değiştirebildiği için karantinaya taşınmaz.",
   "programs.quarantinedPartial": "{0} kayıt defteri anahtarı yalnızca kısmen kaldırılabildi; tam kopyası karantinada.",
   "quarantine.partial": "Kısmen kaldırıldı",
-  "quarantine.result.otherUser": "başka bir hesaba ait; o hesapla oturum açıp geri yükleyin"
+  "quarantine.result.otherUser": "başka bir hesaba ait; o hesapla oturum açıp geri yükleyin",
+  "appearance.title": "Görünüm",
+  "appearance.size": "Arayüz boyutu",
+  "appearance.accent": "Vurgu rengi",
+  "accent.red": "Kırmızı",
+  "accent.blue": "Mavi",
+  "accent.green": "Yeşil",
+  "accent.purple": "Mor",
+  "accent.orange": "Turuncu",
+  "accent.pink": "Pembe"
 }

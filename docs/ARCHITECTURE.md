@@ -198,7 +198,16 @@ in (`Start-PcFadeIn`), skipped when Windows' own animations are off and in `test
 Messages and confirmations are PitCrew's own dialogs, themed like the window, with selectable text
 (errors can be copied into an issue). A confirmation answers No to Enter and Esc.
 
-The language and theme picked in the window are saved in `HKCU\Software\PitCrew`. Language order:
+The gear at the top opens the appearance panel: an interface size (90, 100, 110 or 125%) and an
+accent color. The size is a `LayoutTransform` on the window's content and on every dialog's content
+(a dialog with a set width grows by the same factor), so text is laid out at the new size rather than
+stretched; the smallest window grows with it so the layout keeps the room it was made for. An accent
+(`$script:PcAccents`) replaces only the four accent keys of the palette (`Accent`, `AccentInk`,
+`AccentSoft`, `Glow`), per theme; a test checks that white text on each accent and accent text on a
+card stay at 4.5:1 or more. Red, the logo's color, is the default.
+
+The language, theme, accent and size picked in the window are saved in `HKCU\Software\PitCrew`; a
+saved accent or size that is not offered falls back to the default. Language order:
 `-Language`, the saved choice, the Windows display language (`es-AR` gets `es`, `pt-PT` gets
 `pt-BR`), English.
 

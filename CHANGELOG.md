@@ -9,6 +9,8 @@
   three numbers beside it, a "Right now" card with processor, memory, drive and battery measured
   every two seconds, the automatic analysis and shortcuts to the new pages. The About page fills
   the window, in two columns when it is wide, and lists every page.
+- **Appearance:** the gear at the top changes the interface size (90 to 125%, dialogs included) and
+  the accent color (red, blue, green, purple, orange or pink); both are remembered.
 - **Quick search (Ctrl+K):** finds a page or a setting by name, accents and case aside, and opens
   it (a setting opens its page with the list narrowed to it). It only opens pages: nothing is
   applied from it.

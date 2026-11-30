@@ -827,5 +827,14 @@
   "programs.why.weakKey": "Users without administrator rights can change this key, so it is not moved to quarantine.",
   "programs.quarantinedPartial": "{0} registry key(s) could only be partly removed; their full copy is in the quarantine.",
   "quarantine.partial": "Partly removed",
-  "quarantine.result.otherUser": "belongs to another account; restore it signed in as that account"
+  "quarantine.result.otherUser": "belongs to another account; restore it signed in as that account",
+  "appearance.title": "Appearance",
+  "appearance.size": "Interface size",
+  "appearance.accent": "Accent color",
+  "accent.red": "Red",
+  "accent.blue": "Blue",
+  "accent.green": "Green",
+  "accent.purple": "Purple",
+  "accent.orange": "Orange",
+  "accent.pink": "Pink"
 }

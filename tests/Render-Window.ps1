@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Out,
     [string]$Language = 'en',
     [ValidateSet('dashboard', 'palette', 'disk', 'health', 'gamemode', 'programs', 'quarantine', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
-        'apply-dialog', 'message-dialog', 'confirm-dialog')][string]$Page = 'performance',
+        'apply-dialog', 'message-dialog', 'confirm-dialog', 'appearance')][string]$Page = 'performance',
     [int]$Width = 1120,
     [int]$Height = 760,
     # Draw it as an administrator would see it (no read-only banner); nothing can run anyway
@@ -27,7 +27,10 @@ param(
     # The disk page: read this folder or drive first (read only)
     [string]$ScanPath = '',
     # The updates page: ask winget what can be updated first (read only, goes online)
-    [switch]$Search
+    [switch]$Search,
+    # Accent color and interface size (instead of the ones saved on this PC)
+    [string]$Accent = 'red',
+    [double]$Scale = 1.0
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -45,8 +48,11 @@ function Wait-PcJob {
 
 $window = New-PcWindow
 $Ui.Timer.Stop()
-# The theme saved on this PC must not change the picture
+# The theme, accent and size saved on this PC must not change the picture
+$script:PcAccent = $Accent
+$script:PcScale = $Scale
 Set-PcTheme $Theme
+Set-PcScale $window.Content
 Wait-PcJob
 if ($AsAdmin) {
     $script:PcIsAdmin = $true
@@ -63,6 +69,18 @@ if ($Page -eq 'analysis-dialog') {
 } elseif ($Page -eq 'message-dialog' -or $Page -eq 'confirm-dialog') {
     $text = if ($Page -eq 'message-dialog') { 'Voice Clarity: ' + (Get-PcText 'drivers.result.installed') } else { Get-PcText 'msg.confirmClean' -FormatArgs '1,2 GB' }
     $source = New-PcMessageDialog $text $(if ($Page -eq 'message-dialog') { 'Information' } else { 'Question' }) -Confirm:($Page -eq 'confirm-dialog')
+    $Height = 0
+} elseif ($Page -eq 'appearance') {
+    # The gear's panel on its own (a popup is a window of its own, outside the main one)
+    Update-PcAppearanceOptions
+    $panel = $Ui.AppearancePopup.Child
+    $Ui.AppearancePopup.Child = $null
+    $source = New-Object System.Windows.Window
+    $source.Content = $panel
+    $source.Width = $panel.Width + $panel.Margin.Left + $panel.Margin.Right
+    $source.Background = $window.Background
+    foreach ($d in $window.Resources.MergedDictionaries) { $source.Resources.MergedDictionaries.Add($d) }
+    foreach ($k in $window.Resources.Keys) { $source.Resources[$k] = $window.Resources[$k] }
     $Height = 0
 } elseif ($Page -eq 'palette') {
     Wait-PcJob

@@ -96,13 +96,115 @@ function Get-PcEffectiveTheme([string]$Choice) {
     return 'light'
 }
 
+# Accent colors the person can pick (the gear at the top). Each one replaces the four accent keys
+# of the palette, per theme; white text on Accent stays at 4.5:1 or more (a test checks it).
+$script:PcAccents = [ordered]@{
+    red    = @{ light = @{ Accent = '#E10600'; AccentInk = '#C40500'; AccentSoft = '#17E10600'; Glow = '#1CE10600' }
+                dark  = @{ Accent = '#E10600'; AccentInk = '#FF6A5F'; AccentSoft = '#29E10600'; Glow = '#38E10600' } }
+    blue   = @{ light = @{ Accent = '#0B62D6'; AccentInk = '#0A55BA'; AccentSoft = '#170B62D6'; Glow = '#1C0B62D6' }
+                dark  = @{ Accent = '#0B62D6'; AccentInk = '#7DB8FF'; AccentSoft = '#330B62D6'; Glow = '#400B62D6' } }
+    green  = @{ light = @{ Accent = '#15803D'; AccentInk = '#126B33'; AccentSoft = '#1715803D'; Glow = '#1C15803D' }
+                dark  = @{ Accent = '#15803D'; AccentInk = '#6EDB98'; AccentSoft = '#3315803D'; Glow = '#4015803D' } }
+    purple = @{ light = @{ Accent = '#7C3AED'; AccentInk = '#6D28D9'; AccentSoft = '#177C3AED'; Glow = '#1C7C3AED' }
+                dark  = @{ Accent = '#7C3AED'; AccentInk = '#B79BFF'; AccentSoft = '#337C3AED'; Glow = '#407C3AED' } }
+    orange = @{ light = @{ Accent = '#C2410C'; AccentInk = '#A8380A'; AccentSoft = '#17C2410C'; Glow = '#1CC2410C' }
+                dark  = @{ Accent = '#C2410C'; AccentInk = '#FF9A66'; AccentSoft = '#33C2410C'; Glow = '#40C2410C' } }
+    pink   = @{ light = @{ Accent = '#BE185D'; AccentInk = '#A3154F'; AccentSoft = '#17BE185D'; Glow = '#1CBE185D' }
+                dark  = @{ Accent = '#BE185D'; AccentInk = '#FF7EB3'; AccentSoft = '#33BE185D'; Glow = '#40BE185D' } }
+}
+$script:PcAccent = 'red'
+# Interface sizes (a LayoutTransform on the window's content and on every dialog)
+$script:PcScales = @(0.9, 1.0, 1.1, 1.25)
+$script:PcScale = 1.0
+
 function Set-PcPalette($Resources, [string]$Theme) {
-    foreach ($entry in $script:PcPalettes[$Theme].GetEnumerator()) {
+    $colors = @{} + $script:PcPalettes[$Theme]
+    # The accent picked at the top replaces the palette's own (red) accent
+    $accent = $script:PcAccents[$script:PcAccent]
+    if ($accent) { foreach ($k in $accent[$Theme].Keys) { $colors[$k] = $accent[$Theme][$k] } }
+    foreach ($entry in $colors.GetEnumerator()) {
         $brush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($entry.Value))
         $brush.Freeze()
         # The cast unwraps PowerShell's PSObject; WPF only accepts the brush itself
         $Resources[$entry.Key] = [Windows.Media.SolidColorBrush]$brush
     }
+}
+
+function Get-PcContrast([string]$Foreground, [string]$Background) {
+    # WCAG contrast ratio between two #RRGGBB colors (alpha ignored)
+    $lum = {
+        param($hex)
+        $c = [Windows.Media.ColorConverter]::ConvertFromString($hex)
+        $parts = foreach ($v in $c.R, $c.G, $c.B) { $s = $v / 255.0; if ($s -le 0.03928) { $s / 12.92 } else { [Math]::Pow(($s + 0.055) / 1.055, 2.4) } }
+        0.2126 * $parts[0] + 0.7152 * $parts[1] + 0.0722 * $parts[2]
+    }
+    $a = & $lum $Foreground; $b = & $lum $Background
+    return ([Math]::Max($a, $b) + 0.05) / ([Math]::Min($a, $b) + 0.05)
+}
+
+$script:PcSwatchTemplate = $null
+
+function Update-PcAppearanceOptions {
+    # The gear's panel: four sizes (the current one filled) and one round swatch per accent (a ring
+    # around the current one). Built here because the swatches show the colors themselves.
+    $Ui.AppearanceTitle.Text = Get-PcText 'appearance.title'
+    $Ui.AppearanceSizeLabel.Text = Get-PcText 'appearance.size'
+    $Ui.AppearanceAccentLabel.Text = Get-PcText 'appearance.accent'
+    $Ui.AppearanceButton.ToolTip = Get-PcText 'appearance.title'
+    $Ui.ScaleOptions.Children.Clear()
+    foreach ($s in $script:PcScales) {
+        $b = New-Object System.Windows.Controls.Button
+        $b.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, $(if ($s -eq $script:PcScale) { 'PrimaryButton' } else { 'SecondaryButton' }))
+        $b.Content = '{0}%' -f [int][Math]::Round($s * 100)
+        $b.Tag = [double]$s
+        $b.Margin = '0,0,6,0'
+        $b.Padding = '0,7'
+        $b.Add_Click({ Set-PcAppearance -Scale ([double]$this.Tag) })
+        [void]$Ui.ScaleOptions.Children.Add($b)
+    }
+    if (-not $script:PcSwatchTemplate) {
+        $script:PcSwatchTemplate = [Windows.Markup.XamlReader]::Parse(
+            '<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">' +
+            '<Grid Width="34" Height="34" Background="Transparent"><Ellipse Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2"/>' +
+            '<Ellipse Margin="5" Fill="{TemplateBinding Background}"/></Grid></ControlTemplate>')
+    }
+    $Ui.AccentOptions.Children.Clear()
+    foreach ($name in $script:PcAccents.Keys) {
+        $b = New-Object System.Windows.Controls.Button
+        $b.Template = $script:PcSwatchTemplate
+        $b.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($script:PcAccents[$name][$script:PcTheme].Accent))
+        if ($name -eq $script:PcAccent) { $b.SetResourceReference([System.Windows.Controls.Control]::BorderBrushProperty, 'Ink') } else { $b.BorderBrush = [Windows.Media.Brushes]::Transparent }
+        $b.Tag = $name
+        $b.ToolTip = Get-PcText "accent.$name"
+        $b.Cursor = 'Hand'
+        $b.Margin = '0,0,8,6'
+        $b.Add_Click({ Set-PcAppearance -Accent ([string]$this.Tag) })
+        [void]$Ui.AccentOptions.Children.Add($b)
+    }
+}
+
+function Set-PcAppearance([double]$Scale = 0, [string]$Accent = '') {
+    # Applied at once and remembered for next time
+    if ($Scale -gt 0 -and $script:PcScales -contains $Scale) {
+        $script:PcScale = $Scale
+        Set-PcPreference 'Scale' ([string]$Scale).Replace(',', '.')
+        Set-PcScale $Ui.Window.Content
+        # The smallest window keeps the same room for the content at any size
+        $Ui.Window.MinWidth = 940 * $Scale
+        $Ui.Window.MinHeight = 600 * [Math]::Min($Scale, 1.1)
+    }
+    if ($Accent -and $script:PcAccents.Contains($Accent)) {
+        $script:PcAccent = $Accent
+        Set-PcPreference 'Accent' $Accent
+        Set-PcTheme $script:PcThemeChoice
+    }
+    Update-PcAppearanceOptions
+}
+
+function Set-PcScale($Element) {
+    # The whole content grows or shrinks; text stays sharp because it is laid out at that size
+    if (-not $Element) { return }
+    $Element.LayoutTransform = if ($script:PcScale -eq 1.0) { [System.Windows.Media.Transform]::Identity } else { New-Object System.Windows.Media.ScaleTransform ($script:PcScale, $script:PcScale) }
 }
 
 function Set-PcTitleBarTheme($Window, [string]$Theme) {
@@ -127,6 +229,9 @@ function Set-PcTheme([string]$Choice) {
 function Initialize-PcDialogWindow($Dialog) {
     # Same colors and title bar as the main window; owned by it only once it is on screen
     Set-PcPalette $Dialog.Resources $script:PcTheme
+    Set-PcScale $Dialog.Content
+    # A dialog with a set width grows with its content, or the bigger text would be cut
+    if (-not [double]::IsNaN($Dialog.Width) -and $Dialog.Width -gt 0) { $Dialog.Width = $Dialog.Width * $script:PcScale }
     $Dialog.Add_SourceInitialized({ Set-PcTitleBarTheme $this $script:PcTheme })
     if ($Ui.Window -and $Ui.Window.IsVisible) { $Dialog.Owner = $Ui.Window } else { $Dialog.WindowStartupLocation = 'CenterScreen' }
 }
@@ -2354,6 +2459,8 @@ function Invoke-PcUpdatePrograms {
     $selected = @(Get-PcSelectedItems)
     if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
     if (-not (Confirm-PcAction (Get-PcText 'updates.confirm' -FormatArgs $selected.Count))) { return }
+    $names = @{}
+    foreach ($s in $selected) { $names[[string]$s.Id] = $s.Title }
     $work = { param($Sync, $Ids, $Names) @(Update-PcPrograms -Ids $Ids -Names $Names -Sync $Sync) }
     Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }); Names = $names } -Status (Get-PcText 'status.installing') -OnDone {
         param($r)
@@ -2482,6 +2589,7 @@ function Set-PcStaticTexts {
     $Ui.CancelJob.Content = Get-PcText 'button.cancel'
     $Ui.GameChipText.Text = Get-PcText 'gamemode.chip'
     $Ui.DiskUp.ToolTip = Get-PcText 'disk.up'
+    Update-PcAppearanceOptions
     $Ui.ModeText.Text = if ($script:PcIsAdmin) { Get-PcText 'mode.admin' } else { Get-PcText 'mode.readOnly' }
     $Ui.ModeDot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $(if ($script:PcIsAdmin) { 'Good' } else { 'Warn' }))
     $banner = @()
@@ -2523,7 +2631,8 @@ function New-PcWindow {
         'DashBatteryRow', 'DashBatteryLabel', 'DashBatteryValue', 'DashBatteryBar',
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
-        'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight') {
+        'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
+        'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
         $Ui[$name] = $window.FindName($name)
     }
     foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav',
@@ -2550,7 +2659,18 @@ function New-PcWindow {
     # Theme: the one picked last time, otherwise follow Windows
     $savedTheme = Get-PcPreference 'Theme'
     $script:PcThemeChoice = if (@('auto', 'light', 'dark') -contains $savedTheme) { $savedTheme } else { 'auto' }
+    # Accent color and interface size picked last time; anything not offered falls back to the default
+    $savedAccent = [string](Get-PcPreference 'Accent')
+    $script:PcAccent = if ($savedAccent -and $script:PcAccents.Contains($savedAccent)) { $savedAccent } else { 'red' }
+    $savedScale = 0.0
+    $script:PcScale = if ([double]::TryParse([string](Get-PcPreference 'Scale'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$savedScale) -and
+        $script:PcScales -contains $savedScale) { $savedScale } else { 1.0 }
     Set-PcTheme $script:PcThemeChoice
+    if ($script:PcScale -ne 1.0) {
+        Set-PcScale $window.Content
+        $window.MinWidth = 940 * $script:PcScale
+        $window.MinHeight = 600 * [Math]::Min($script:PcScale, 1.1)
+    }
     $window.Add_SourceInitialized({
         Set-PcTitleBarTheme $Ui.Window $script:PcTheme
         Register-PcSessionEndHook $Ui.Window
@@ -2644,6 +2764,16 @@ function New-PcWindow {
         $Ui.StatusText.Text = Get-PcText 'status.cancelling'
     })
     $Ui.GameChip.Add_Click({ $Ui.Nav.SelectedItem = $Ui.NavGamemode })
+    # The gear at the top: interface size and accent color
+    $Ui.AppearancePopup.PlacementTarget = $Ui.AppearanceButton
+    # A click on the gear while the panel is open closes it first (outside click); don't reopen it then
+    $script:PcAppearanceClosedAt = [datetime]::MinValue
+    $Ui.AppearancePopup.Add_Closed({ $script:PcAppearanceClosedAt = Get-Date })
+    $Ui.AppearanceButton.Add_Click({
+        if (((Get-Date) - $script:PcAppearanceClosedAt).TotalMilliseconds -lt 300) { return }
+        Update-PcAppearanceOptions
+        $Ui.AppearancePopup.IsOpen = $true
+    })
     # About: two columns side by side when wide, one under the other when narrow
     $Ui.AboutColumns.Add_SizeChanged({
         param($s, $e)

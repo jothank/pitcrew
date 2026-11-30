@@ -827,5 +827,14 @@
   "programs.why.weakKey": "Benutzer ohne Administratorrechte können diesen Schlüssel ändern, daher wird er nicht in die Quarantäne verschoben.",
   "programs.quarantinedPartial": "{0} Registrierungsschlüssel konnten nur teilweise entfernt werden; ihre vollständige Kopie liegt in der Quarantäne.",
   "quarantine.partial": "Teilweise entfernt",
-  "quarantine.result.otherUser": "gehört zu einem anderen Konto; mit diesem Konto angemeldet wiederherstellen"
+  "quarantine.result.otherUser": "gehört zu einem anderen Konto; mit diesem Konto angemeldet wiederherstellen",
+  "appearance.title": "Darstellung",
+  "appearance.size": "Größe der Oberfläche",
+  "appearance.accent": "Akzentfarbe",
+  "accent.red": "Rot",
+  "accent.blue": "Blau",
+  "accent.green": "Grün",
+  "accent.purple": "Lila",
+  "accent.orange": "Orange",
+  "accent.pink": "Pink"
 }

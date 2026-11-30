@@ -693,6 +693,7 @@ try {
         foreach ($cap in $script:PcCapabilities) { $used += "security.cap.$cap" }
         foreach ($o in @($script:PcFilterOptions.Values | ForEach-Object { $_ }) | Sort-Object -Unique) { $used += "filter.$o" }
         foreach ($t in 'auto', 'light', 'dark') { $used += "theme.$t" }
+        foreach ($a in $script:PcAccents.Keys) { $used += "accent.$a" }
         foreach ($g in 'start', 'optimize', 'system', 'pitcrew') { $used += "nav.group.$g" }
         foreach ($k in 'page', 'tweak') { $used += "search.$k" }
         foreach ($p in 'restored', 'changed', 'missing', 'failed') { $used += "gamemode.off.plan.$p" }
@@ -1526,6 +1527,24 @@ try {
             Assert-True (-not $named) "named color: $($named.Value)"
             foreach ($k in $light.Keys) { Assert-True ($x -notmatch "StaticResource $k\}") "StaticResource $k" }
         }
+    }
+
+    Test-Case 'every accent color keeps text readable in both themes and only replaces accent keys' {
+        . (Join-Path $root 'src\UI\Window.ps1')
+        Assert-True ($script:PcAccents.Contains('red')) 'the default accent is offered'
+        Assert-Equal $script:PcPalettes.light.Accent $script:PcAccents.red.light.Accent 'red is the palette''s own accent'
+        foreach ($name in $script:PcAccents.Keys) {
+            foreach ($theme in 'light', 'dark') {
+                $a = $script:PcAccents[$name][$theme]
+                Assert-Equal 'Accent,AccentInk,AccentSoft,Glow' (@($a.Keys | Sort-Object) -join ',') "$name $theme keys"
+                # White labels on accent buttons, and accent-colored text on cards
+                $onAccent = Get-PcContrast $script:PcPalettes[$theme].AccentText $a.Accent
+                Assert-True ($onAccent -ge 4.5) ("{0} {1}: text on the accent is {2:N2}:1" -f $name, $theme, $onAccent)
+                $ink = Get-PcContrast $a.AccentInk $script:PcPalettes[$theme].Surface
+                Assert-True ($ink -ge 4.5) ("{0} {1}: accent text on a card is {2:N2}:1" -f $name, $theme, $ink)
+            }
+        }
+        Assert-True ($script:PcScales -contains 1.0) 'the normal size is offered'
     }
 
     Test-Case 'memory page groups processes per program and never offers to close Windows or PitCrew' {
