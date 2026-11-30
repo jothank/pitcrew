@@ -446,6 +446,8 @@ $script:PcFilterOptions = @{
     analysis = @('all', 'selected', 'areaTweak', 'areaCleanup', 'areaApp', 'areaStartup')
     updates = @('all', 'selected')
     programs = @('all', 'programsHere', 'programsSettings', 'selected')
+    # Plus one option per category (kits.cat.<category>, filtered by Data.Category)
+    kits    = @(@('all', 'notInstalled', 'installed') + @($script:PcKitCategories | ForEach-Object { "kits.cat.$_" }) + 'selected')
 }
 # Options that keep only one State (set on each card, never translated)
 $script:PcFilterStates = @{
@@ -473,7 +475,8 @@ function Update-PcStatusFilter([string]$Page) {
     if ($kind) {
         foreach ($option in $script:PcFilterOptions[$kind]) {
             $entry = New-Object System.Windows.Controls.ComboBoxItem
-            $entry.Content = Get-PcText "filter.$option"
+            # Category options are named by the category itself
+            $entry.Content = if ($option -like 'kits.cat.*') { Get-PcText $option } else { Get-PcText "filter.$option" }
             $entry.Tag = $option
             [void]$Ui.StatusFilter.Items.Add($entry)
         }
@@ -490,7 +493,9 @@ function Test-PcItemVisible($Item) {
         'available' { if ($Item.State -eq 'NotApplicable') { return $false } }
         'selected'  { if (-not $Item.IsSelected) { return $false } }
         default {
-            if ($script:PcFilterKinds.ContainsKey($script:PcStatusFilter)) {
+            if ($script:PcStatusFilter -like 'kits.cat.*') {
+                if (-not $Item.Data -or ('kits.cat.' + $Item.Data.Category) -ne $script:PcStatusFilter) { return $false }
+            } elseif ($script:PcFilterKinds.ContainsKey($script:PcStatusFilter)) {
                 if (-not $Item.Data -or $Item.Data.Kind -ne $script:PcFilterKinds[$script:PcStatusFilter]) { return $false }
             } elseif ($Item.State -ne $script:PcFilterStates[$script:PcStatusFilter]) { return $false }
         }
@@ -630,6 +635,7 @@ $script:PcPages = @{
     disk        = @{ Primary = @('button.scanDisk', $false, $false) }
     gamemode    = @{ Primary = @('button.gameModeOn', $true, $false) }
     health      = @{}
+    kits        = @{ Primary = @('button.installTicked', $true, $true); Secondary = @('button.checkInstalled', $false, $false) }
     programs    = @{ Primary = @('button.uninstall', $true, $true); Secondary = @('button.openSettingsApps', $false, $false) }
     quarantine  = @{ Primary = @('button.restoreTicked', $true, $true); Secondary = @('button.deleteForever', $true, $true) }
     restore     = @{ Primary = @('button.createRestorePoint', $true, $false); Secondary = @('button.openSystemRestore', $false, $false) }
@@ -711,6 +717,7 @@ function Show-PcPage([string]$Page) {
     $Ui.AnalysisPanel.Visibility = 'Collapsed'
     $Ui.DiskPanel.Visibility = 'Collapsed'
     $Ui.HealthCharts.Visibility = 'Collapsed'
+    $Ui.KitsPanel.Visibility = 'Collapsed'
     $Ui.GameHero.Visibility = 'Collapsed'
     $Ui.MemoryBar.Visibility = 'Collapsed'
     $Ui.RefreshButton.Visibility = if (@('memory', 'dashboard', 'security', 'health') -contains $Page) { 'Visible' } else { 'Collapsed' }
@@ -732,6 +739,8 @@ function Show-PcPage([string]$Page) {
         # Reading a whole drive takes a while: only on a click
         'disk'    { Show-PcDiskPage }
         'gamemode' { Invoke-PcLoadGameMode }
+        # Only the catalog file: checking what is installed goes online, so it waits for a click
+        'kits'    { Invoke-PcLoadKits }
         'programs' { Invoke-PcLoadPrograms }
         'quarantine' { Invoke-PcLoadQuarantine }
         'restore' { Invoke-PcLoadRestorePoints }
@@ -931,6 +940,7 @@ function Invoke-PcPrimaryAction {
         'maintenance' { Invoke-PcRunMaintenance }
         'apps'        { Invoke-PcRemoveApps }
         'updates'     { Invoke-PcUpdatePrograms }
+        'kits'        { Invoke-PcInstallKits }
         'drivers'     { Invoke-PcInstallDrivers }
         'devices'     { Invoke-PcSetDevicePower $false }
         'restore'     { Invoke-PcCreateRestorePoint }
@@ -950,6 +960,7 @@ function Invoke-PcSecondaryAction {
         'memory'  { Invoke-PcMemoryDiagnostic }
         'apps'    { Invoke-PcReinstallApps }
         'updates' { Invoke-PcSearchUpdates }
+        'kits'    { Invoke-PcCheckKits }
         'drivers' { Invoke-PcSearchDrivers }
         'devices' { Invoke-PcSetDevicePower $true }
         'programs' { if ($script:PcLeftoverMode) { Invoke-PcLoadPrograms } else { Invoke-PcOpenAppsSettings } }
@@ -2453,6 +2464,118 @@ function Invoke-PcQuarantineAction([string]$What) {
     }
 }
 
+# --- Install apps (src\Modules\Kits.ps1) -----------------------------------------------------------
+
+# One icon per kit (Segoe Fluent Icons / MDL2); a kit not listed here gets the download arrow
+$script:PcKitIcons = @{ essentials = [string][char]0xE734; gaming = [string][char]0xE7FC; work = [string][char]0xE821; dev = [string][char]0xE943; creative = [string][char]0xE790 }
+$script:PcKitCatalog = $null
+
+function ConvertTo-PcKitCard($App) {
+    @{
+        Id    = [string]$App.Id
+        State = 'Unknown'
+        Title = [string]$App.Name
+        Detail = [string]$App.Description
+        Meta  = '{0}  ·  {1}' -f (Get-PcText "kits.cat.$($App.Category)"), $App.Winget
+        # No badge until "Check installed": nothing is known before that
+        Badge = ''
+        Data  = [pscustomobject]@{ Category = [string]$App.Category; Winget = [string]$App.Winget }
+    }
+}
+
+function Invoke-PcLoadKits {
+    # Only the catalog file is read: nothing goes online until "Check installed" or Install
+    try { $script:PcKitCatalog = Get-PcKitCatalog } catch {
+        $script:PcKitCatalog = $null
+        Set-PcPageInfo (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message)
+        return
+    }
+    $Ui.KitsTitle.Text = Get-PcText 'kits.kitsTitle'
+    $Ui.KitTiles.ItemsSource = @(foreach ($k in $script:PcKitCatalog.Kits) {
+            $icon = if ($script:PcKitIcons.ContainsKey($k.Id)) { $script:PcKitIcons[$k.Id] } else { [string][char]0xE896 }
+            New-PcItem @{ Id = $k.Id; Icon = $icon; Title = $k.Name; Detail = '{0}  ·  {1}' -f $k.Description, (Get-PcText 'kits.kitApps' -FormatArgs @($k.Apps).Count) }
+        })
+    $Ui.KitsPanel.Visibility = 'Visible'
+    Set-PcPageInfo (Get-PcText 'kits.info')
+    Set-PcItems @(foreach ($a in $script:PcKitCatalog.Apps) { New-PcItem (ConvertTo-PcKitCard $a) })
+}
+
+function Select-PcKit([string]$KitId) {
+    # A kit only ticks its apps (added to what is already ticked); installing is still a click away
+    $kit = @($script:PcKitCatalog.Kits | Where-Object { $_.Id -eq $KitId }) | Select-Object -First 1
+    if (-not $kit) { return }
+    $n = 0
+    foreach ($item in @($Ui.Items.ItemsSource)) {
+        if (@($kit.Apps) -contains $item.Id -and $item.IsEnabled) { $item.IsSelected = $true; $n++ }
+    }
+    # Ticked apps hidden by a filter would not be counted or installed: show everything
+    if ($Ui.StatusFilter.SelectedIndex -ne 0) { $Ui.StatusFilter.SelectedIndex = 0 }
+    $Ui.SearchBox.Text = ''
+    Update-PcFilter
+    $Ui.StatusText.Text = Get-PcText 'kits.kitTicked' -FormatArgs $kit.Name, $n
+}
+
+function Set-PcKitCardState($Item, [object]$Installed) {
+    $Item.State = if ($Installed) { 'Installed' } else { 'NotInstalled' }
+    $Item.Badge = Get-PcText $(if ($Installed) { 'kits.installedBadge' } else { 'kits.notInstalledBadge' })
+    $Item.BadgeKind = if ($Installed) { 'good' } else { 'neutral' }
+}
+
+function Invoke-PcCheckKits {
+    # winget list: may refresh winget's catalog first, so only on this click
+    Start-PcJob -Work { param($Sync) Get-PcInstalledWingetIds -Sync $Sync } -Status (Get-PcText 'kits.checking') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'kits') { return }
+        $res = $r[-1]
+        $installed = @{}
+        foreach ($id in @($res.Ids)) { if ($id) { $installed[$id.ToLowerInvariant()] = $true } }
+        # What winget says is installed: shown, never used to untick or block anything
+        foreach ($item in @($Ui.Items.ItemsSource)) { Set-PcKitCardState $item ($installed.ContainsKey($item.Data.Winget.ToLowerInvariant())) }
+        $info = @(Get-PcText 'kits.info')
+        if (-not $res.Complete) { $info += Get-PcText 'kits.checkIncomplete' }
+        Set-PcPageInfo ($info -join "`n`n")
+        Update-PcFilter
+    }
+}
+
+function Get-PcKitResultText($Result) {
+    if ($Result.Result -eq 'failed') {
+        $code = if ($null -ne $Result.ExitCode) { '0x{0:X8}' -f [int]$Result.ExitCode } elseif ($Result.Error) { $Result.Error } else { '?' }
+        return Get-PcText 'kits.result.failed' -FormatArgs $code
+    }
+    return Get-PcText "kits.result.$($Result.Result)"
+}
+
+function Invoke-PcInstallKits {
+    $selected = @(Get-PcSelectedItems)
+    if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
+    if (-not (Confirm-PcAction (Get-PcText 'kits.confirm' -FormatArgs $selected.Count))) { return }
+    # Catalog ids only: the module looks each one up again and never passes anything else to winget
+    $work = { param($Sync, $Ids) @(Install-PcKitApps -Ids $Ids -Sync $Sync) }
+    Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }) } -Status (Get-PcText 'status.installing') -Cancellable -OnDone {
+        param($r)
+        $results = @($r | Where-Object { $_ })
+        # "Already installed" is winget's reading of the uninstall list, so it is counted apart
+        $ok = @($results | Where-Object { @('installed', 'restartToFinish', 'restarting') -contains $_.Result }).Count
+        $already = @($results | Where-Object Result -eq 'alreadyInstalled').Count
+        $lines = @(Get-PcText 'kits.done' -FormatArgs $ok, ($results.Count - $ok - $already))
+        if ($already -gt 0) { $lines += Get-PcText 'kits.doneAlready' -FormatArgs $already }
+        $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcKitResultText $_) })
+        if ($script:PcPage -eq 'kits') {
+            foreach ($item in @($Ui.Items.ItemsSource)) {
+                $res = $results | Where-Object { $_.Id -eq $item.Id } | Select-Object -First 1
+                if (-not $res) { continue }
+                $done = @('installed', 'alreadyInstalled', 'restartToFinish', 'restarting') -contains $res.Result
+                if ($done) { Set-PcKitCardState $item $true; $item.IsSelected = $false }
+                $item.Tag = if ($done) { '' } else { Get-PcKitResultText $res }
+                $item.TagKind = 'warn'
+            }
+            Update-PcSelectionCount
+        }
+        Show-PcMessage ($lines -join "`n")
+    }
+}
+
 # --- Program updates (src\Modules\Updates.ps1) ----------------------------------------------------
 
 function Show-PcUpdatesPage {
@@ -2662,7 +2785,7 @@ function Update-PcThemeBox {
 }
 
 # Every page in the navigation (Nav<Name> and its text Nav<Name>Text in Window.xaml)
-$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode', 'Programs', 'Quarantine',
+$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode', 'Kits', 'Programs', 'Quarantine',
     'Maintenance', 'Apps', 'Updates', 'Drivers', 'Devices', 'Security', 'Health', 'Restore', 'History', 'About')
 
 function New-PcWindow {
@@ -2676,7 +2799,7 @@ function New-PcWindow {
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
         'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
-        'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
+        'KitsPanel', 'KitsTitle', 'KitTiles', 'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
         $Ui[$name] = $window.FindName($name)
     }
     foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav',
@@ -2838,6 +2961,16 @@ function New-PcWindow {
             $page = [string]$e.OriginalSource.DataContext.Id
             $nav = @($Ui.Nav.Items | Where-Object { [string]$_.Tag -eq $page }) | Select-Object -First 1
             if ($nav) { $Ui.Nav.SelectedItem = $nav }
+        })
+    $Ui.KitTiles.Add_SizeChanged({
+        param($s, $e)
+        $grid = Find-PcVisualChild $Ui.KitTiles ([System.Windows.Controls.Primitives.UniformGrid])
+        if ($grid) { $grid.Columns = if ($e.NewSize.Width -ge 1100) { 5 } elseif ($e.NewSize.Width -ge 700) { 3 } else { 2 } }
+    })
+    $Ui.KitTiles.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
+            param($s, $e)
+            $kit = $e.OriginalSource.DataContext
+            if ($kit -and $kit.Id) { Select-PcKit ([string]$kit.Id) }
         })
     $Ui.DiskDrives.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
             param($s, $e)

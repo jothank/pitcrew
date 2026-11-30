@@ -928,5 +928,6 @@
   "startup.extensionOn": "Ligada no navegador",
   "startup.extensionOff": "Desligada no navegador",
   "wu.downloading": "Baixando {0} atualização(ões) do Windows...",
-  "wu.installing": "Instalando {0} atualização(ões) do Windows... Pode demorar."
+  "wu.installing": "Instalando {0} atualização(ões) do Windows... Pode demorar.",
+  "kits.doneAlready": "Segundo o winget, {0} já estavam instalados."
 }

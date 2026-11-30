@@ -928,5 +928,6 @@
   "startup.extensionOn": "On in the browser",
   "startup.extensionOff": "Off in the browser",
   "wu.downloading": "Downloading {0} Windows update(s)...",
-  "wu.installing": "Installing {0} Windows update(s)... This can take a while."
+  "wu.installing": "Installing {0} Windows update(s)... This can take a while.",
+  "kits.doneAlready": "winget says {0} were already installed."
 }

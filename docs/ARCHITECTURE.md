@@ -321,6 +321,24 @@ app removal (through `Remove-PcAppxPackage`, which refuses to run under the test
 startup entries turned off the way Task Manager does. One area failing doesn't stop the others;
 the cards that went through are marked Done in place.
 
+## Install apps
+
+`data/kits.json` lists the apps (catalog id, winget id, name, category, description in every
+language) and the kits (lists of catalog ids). `src/Modules/Kits.ps1` loads it strictly: a bad or
+repeated id, an unknown category or a kit naming an app that isn't there is dropped with a log line.
+Opening the page reads only that file. "Check installed" runs `winget list` (which may refresh
+winget's catalog online) and marks what winget reports; that mark is information only, it never
+unticks or blocks an app. A kit tile only ticks its apps.
+
+Installing takes catalog ids, never winget ids from the page: each is looked up again in the
+catalog and only its winget id is passed, with fixed switches (`install --id <id> --exact --source
+winget --silent --accept-package-agreements --accept-source-agreements`), one app at a time, through
+the same protected winget as Update programs. The confirmation says the licenses are accepted on
+the person's behalf, that an installed app gets updated instead, and that some apps install only
+for the signed-in account; that is also why installing refuses when PitCrew runs as another account.
+"Already installed" is winget's reading of the uninstall list, so it is counted apart from what was
+installed now.
+
 ## Startup page
 
 `Get-PcStartupEntries` (`src/Modules/Startup.ps1`) reads four kinds, each on its own so one that

@@ -928,5 +928,6 @@
   "startup.extensionOn": "Tarayıcıda açık",
   "startup.extensionOff": "Tarayıcıda kapalı",
   "wu.downloading": "{0} Windows güncellemesi indiriliyor...",
-  "wu.installing": "{0} Windows güncellemesi yükleniyor... Bu biraz sürebilir."
+  "wu.installing": "{0} Windows güncellemesi yükleniyor... Bu biraz sürebilir.",
+  "kits.doneAlready": "winget'e göre {0} tanesi zaten yüklüydü."
 }

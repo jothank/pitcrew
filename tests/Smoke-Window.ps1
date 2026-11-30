@@ -147,6 +147,30 @@ Test-Page 'startup kinds filter' { $Ui.StatusFilter.SelectedItem = @($Ui.StatusF
     $Ui.StatusFilter.SelectedIndex = 0
     $ok
 }
+Test-Page 'kits' { Show-PcPage 'kits' } {
+    param($items)
+    # The catalog only: nothing checked online, nothing ticked, every kit tile ticks only its own apps
+    $catalog = Get-PcKitCatalog
+    $tiles = @($Ui.KitTiles.ItemsSource)
+    $unchecked = @($items | Where-Object State -eq 'Unknown').Count
+    $kit = $catalog.Kits[0]
+    Select-PcKit $kit.Id
+    $ticked = @($items | Where-Object IsSelected | ForEach-Object Id | Sort-Object) -join ','
+    $expected = @($kit.Apps | Sort-Object) -join ','
+    Write-Host "    $($items.Count) apps, $($tiles.Count) kits, '$($kit.Name)' ticked $ticked"
+    Select-PcVisibleItems $false
+    $Ui.KitsPanel.Visibility -eq 'Visible' -and $items.Count -eq @($catalog.Apps).Count -and $tiles.Count -eq @($catalog.Kits).Count -and
+        $unchecked -eq $items.Count -and $ticked -eq $expected -and $Ui.PageInfo.Text -notlike 'kits.*'
+}
+Test-Page 'kits category filter' { $Ui.StatusFilter.SelectedItem = @($Ui.StatusFilter.Items | Where-Object Tag -eq 'kits.cat.browser')[0] } {
+    param($items)
+    $visible = @($items | Where-Object { Test-PcItemVisible $_ })
+    Write-Host "    '$($Ui.StatusFilter.SelectedItem.Content)' shows $($visible.Count)"
+    $ok = $visible.Count -gt 0 -and @($visible | Where-Object { $_.Data.Category -ne 'browser' }).Count -eq 0 -and "$($Ui.StatusFilter.SelectedItem.Content)" -notlike 'kits.*'
+    $Ui.StatusFilter.SelectedIndex = 0
+    $ok
+}
+Test-Page 'leaving kits' { Show-PcPage 'privacy' } { param($items) $Ui.KitsPanel.Visibility -eq 'Collapsed' }
 Test-Page 'device power' { Show-PcPage 'devices' } {
     param($items)
     foreach ($i in $items) { Write-Host "    $($i.Title) | $($i.Detail) | $($i.Badge)" }

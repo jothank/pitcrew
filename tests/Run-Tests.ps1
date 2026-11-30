@@ -678,7 +678,9 @@ try {
         foreach ($f in 'desktop', 'laptop') { $used += "dashboard.$f" }
         foreach ($s in $script:PcStartTypes.Keys) { $used += "dashboard.start.$s" }
         foreach ($u in 'history', 'none', 'reinstall', 'startup') { $used += "analysis.undo.$u" }
-        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health', 'programs', 'quarantine') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health', 'programs', 'quarantine', 'kits') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($c in $script:PcKitCategories) { $used += "kits.cat.$c" }
+        foreach ($r in $script:PcKitResultNames) { $used += "kits.result.$r" }
         foreach ($w in 'user', 'untrusted', 'unparsed') { $used += "programs.launch.$w" }
         foreach ($x in 'removed', 'restartToFinish', 'stillListed', 'cancelled', 'notAllowed', 'failed') { $used += "programs.result.$x" }
         foreach ($c in 'high', 'medium') { $used += "programs.leftover.$c" }
@@ -691,7 +693,8 @@ try {
         foreach ($res in @($script:PcWingetResults.Values) + 'updated', 'failed' | Sort-Object -Unique) { $used += "updates.result.$res" }
         foreach ($fw in 'Domain', 'Private', 'Public') { $used += "security.fw.$fw" }
         foreach ($cap in $script:PcCapabilities) { $used += "security.cap.$cap" }
-        foreach ($o in @($script:PcFilterOptions.Values | ForEach-Object { $_ }) | Sort-Object -Unique) { $used += "filter.$o" }
+        # Category options on the kits page are their own text keys (kits.cat.<category>)
+        foreach ($o in @($script:PcFilterOptions.Values | ForEach-Object { $_ }) | Sort-Object -Unique) { $used += $(if ($o -like 'kits.cat.*') { $o } else { "filter.$o" }) }
         foreach ($t in 'auto', 'light', 'dark') { $used += "theme.$t" }
         foreach ($a in $script:PcAccents.Keys) { $used += "accent.$a" }
         foreach ($k in 'program', 'task', 'service', 'extension') { $used += "startup.part.$k" }

@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory)][string]$Out,
     [string]$Language = 'en',
-    [ValidateSet('dashboard', 'palette', 'disk', 'health', 'gamemode', 'programs', 'quarantine', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
+    [ValidateSet('dashboard', 'palette', 'disk', 'health', 'gamemode', 'kits', 'programs', 'quarantine', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
         'apply-dialog', 'message-dialog', 'confirm-dialog', 'appearance')][string]$Page = 'performance',
     [int]$Width = 1120,
     [int]$Height = 760,

@@ -11,6 +11,10 @@
   the window, in two columns when it is wide, and lists every page.
 - **Appearance:** the gear at the top changes the interface size (90 to 125%, dialogs included) and
   the accent color (red, blue, green, purple, orange or pink); both are remembered.
+- **Install apps:** a new page with 58 well-known apps in 8 categories (each winget id checked
+  against the official winget repository) and 5 kits that tick a ready-made set. Nothing comes
+  ticked; the ticked apps are installed one by one with winget, can be cancelled between apps, and
+  each result is explained. "Check installed" asks winget only on a click.
 - **Startup page:** also lists the scheduled tasks that start a program at sign-in or boot (outside
   Windows' own `\Microsoft\` folder), which can be turned off and on like the other entries; and,
   read only, the automatic services that don't come from Microsoft and this account's browser

@@ -928,5 +928,6 @@
   "startup.extensionOn": "Включено в браузере",
   "startup.extensionOff": "Отключено в браузере",
   "wu.downloading": "Скачивание обновлений Windows: {0}...",
-  "wu.installing": "Установка обновлений Windows: {0}... Это может занять время."
+  "wu.installing": "Установка обновлений Windows: {0}... Это может занять время.",
+  "kits.doneAlready": "По данным winget, уже были установлены: {0}."
 }
