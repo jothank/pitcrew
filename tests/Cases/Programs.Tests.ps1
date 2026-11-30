@@ -88,6 +88,24 @@ namespace PitCrewTest {
         static extern bool CreateDirectoryW(string path, IntPtr sa);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool GetKernelObjectSecurity(SafeFileHandle handle, uint information, byte[] descriptor, uint length, out uint needed);
+
+        // The security descriptor as stored (owner, group, DACL), read on the handle. Get-Acl shows
+        // a view instead: for a DACL without the auto-inherited mark (whatever sits under a parent
+        // without it, like the GitHub runner's profile) it decides "inherited or explicit" by
+        // comparing with the parent's current DACL, so the same stored DACL reads differently once
+        // the parent changes.
+        public static string RawSddl(string path) {
+            using (var h = CreateFileW(path, 0x20000, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero)) {   // READ_CONTROL, no link followed
+                if (h.IsInvalid) throw new IOException("cannot open " + path + ": " + Marshal.GetLastWin32Error());
+                uint needed;
+                GetKernelObjectSecurity(h, 0x1 | 0x2 | 0x4, null, 0, out needed);
+                var descriptor = new byte[needed];
+                if (!GetKernelObjectSecurity(h, 0x1 | 0x2 | 0x4, descriptor, needed, out needed)) throw new IOException("cannot read " + path + ": " + Marshal.GetLastWin32Error());
+                return new System.Security.AccessControl.RawSecurityDescriptor(descriptor, 0).GetSddlForm(System.Security.AccessControl.AccessControlSections.All);
+            }
+        }
 
         // HKCU\sub as a link to an NT registry path (\REGISTRY\USER\<sid>\...)
         public static int CreateLink(string sub, string ntTarget) {
@@ -1049,9 +1067,16 @@ try {
         $qacl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545'),
             'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
         Set-Acl -LiteralPath $quarantine -AclObject $qacl
+        # The folder sits under a parent whose DACL has no auto-inherited mark, as everything under
+        # the GitHub runner's profile does: Get-Acl's view of it then depends on its parent
+        $noMark = New-Object Security.AccessControl.RawSecurityDescriptor "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$(Get-PcCurrentUserSid))"
+        $noMarkBytes = New-Object byte[] $noMark.BinaryLength
+        $noMark.GetBinaryForm($noMarkBytes, 0)
+        Assert-Equal '' ([PitCrew.SafeMove]::CreateChildFolder($r.LocalAppData, 'Legacy', $noMarkBytes)) 'parent without the mark'
+        New-PgFile "$($r.LocalAppData)\Legacy\Foo Editor\cache.bin" 10
         $items = @(
             [pscustomobject]@{ Id = 'k'; Kind = 'registry'; Path = $key }
-            [pscustomobject]@{ Id = 'f'; Kind = 'folder'; Path = "$($r.LocalAppData)\Foo Editor" })
+            [pscustomobject]@{ Id = 'f'; Kind = 'folder'; Path = "$($r.LocalAppData)\Legacy\Foo Editor" })
         $moved = @(Move-PcToQuarantine -Items $items -Program 'Foo Editor' -Roots $r)
         Assert-Equal 'moved|moved' (($moved | ForEach-Object Result) -join '|') ("moved: " + (($moved | ForEach-Object Error) -join ' / '))
         $q = @(Get-PcQuarantine)
@@ -1070,17 +1095,19 @@ try {
         Assert-Equal ($before -replace '(D:P?)AI', '$1') ((Get-Item -LiteralPath $key).GetAccessControl().Sddl -replace '(D:P?)AI', '$1') 'the key came back with its own owner and permissions'
 
         # An entry folder from before entries were closed: closed when the quarantine is read, and
-        # what is inside keeps its own permissions
+        # what is inside keeps its own permissions. Compared as stored, not through Get-Acl, whose
+        # view of a folder without the auto-inherited mark changes with its parent (RawSddl).
         $dir = Split-Path $folderEntry.StoredPath -Parent
+        $inside = [PitCrewTest.ProgramsFixtures]::RawSddl($folderEntry.StoredPath)
         $open = New-Object Security.AccessControl.RawSecurityDescriptor "D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;FA;;;$(Get-PcCurrentUserSid))"
         $bytes = New-Object byte[] $open.BinaryLength
         $open.GetBinaryForm($bytes, 0)
         Assert-Equal '' ([PitCrew.SafeMove]::SetFolderSecurity($dir, $bytes)) 'opened, as older versions left it'
-        $inside = (Get-Acl -LiteralPath $folderEntry.StoredPath).Sddl
+        Assert-Equal $inside ([PitCrewTest.ProgramsFixtures]::RawSddl($folderEntry.StoredPath)) 'opening the entry folder leaves the moved folder alone'
         [void](Get-PcQuarantine)
         $acl = Get-Acl -LiteralPath $dir
         Assert-True ($acl.AreAccessRulesProtected -and -not ($acl.Sddl -match ';BU\)')) "closed again: $($acl.Sddl)"
-        Assert-Equal $inside (Get-Acl -LiteralPath $folderEntry.StoredPath).Sddl 'the moved folder keeps its permissions'
+        Assert-Equal $inside ([PitCrewTest.ProgramsFixtures]::RawSddl($folderEntry.StoredPath)) 'the moved folder keeps its permissions'
         Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($folderEntry.Id))[0].Result 'folder restored'
     }
 
