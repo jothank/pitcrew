@@ -452,7 +452,8 @@ user's AppData, Start-menu shortcuts into those folders, and its `SOFTWARE\<Publ
 keys. Matching is exact. Anything that contains or sits under a folder another program still
 claims is dropped; claims come from every uninstall key (hidden ones included: install folder,
 icon folder, every path in the uninstall and modify commands), Windows Installer's install
-locations and services' image paths. A bare publisher folder or key is never offered while that
+locations, services' image paths and service DLLs, scheduled tasks' commands, HKLM Run and RunOnce,
+and COM servers, read again right before each move together with what is running. A bare publisher folder or key is never offered while that
 publisher has another program; every path segment is checked against a denylist and for links; a
 per-user program only looks in per-user places, and nothing in a per-user place is ever "almost
 sure" (it may hold the person's own files). The uninstaller's or icon's folder is "almost sure"
@@ -461,9 +462,14 @@ than the data folder are shown but not moved, and so is a machine registry tree 
 could write to.
 
 **Quarantine.** Nothing is deleted: folders, files and shortcuts are renamed by handle into the
-data folder's `quarantine` (same volume only, so a move never copies through links). Registry keys
-are saved to a file through handles, each key opened one part at a time without following registry
-links, and then deleted by handle; a key that could only be partly deleted is recorded as partial
+data folder's `quarantine` (same volume only, so a move never copies through links), each entry in
+a folder only SYSTEM and Administrators can read. A folder moved out of a machine location whose
+parent a standard user can write (ProgramData) leaves an empty admin-only folder in its place, so
+nobody can recreate a path something privileged may still run; it is removed on restore if still
+empty, and stays after Delete for good. Registry keys
+are saved to a file through handles (with each key's owner and permissions), each key opened or
+created one part at a time without following registry links and checked by its kernel name, and
+then deleted by handle; a key that could only be partly deleted is recorded as partial
 and never written back on its own. Restore creates each key part by part relative to its checked
 parent, refuses links, and re-checks the tree; it never overwrites a file or folder that is back in
 its place, creates missing parent folders one level at a time, and refuses per-user items for

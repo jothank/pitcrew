@@ -11,7 +11,8 @@
 $script:PgSaved = @{}
 foreach ($name in 'Test-PcUninstallerTrusted', 'Start-PcUninstaller', 'Get-PcUninstallRoots', 'Get-PcNow', 'Start-PcPause',
     'Get-PcUninstallerProcesses', 'Test-PcUserMismatch', 'Get-PcPathVolume', 'Get-PcRunningPaths', 'Test-PcRegistryKeyTrusted',
-    'Test-PcRegistryTreeTrusted', 'Get-PcSystemClaims', 'Remove-PcRegistryTree') {
+    'Test-PcRegistryTreeTrusted', 'Get-PcSystemClaims', 'Remove-PcRegistryTree', 'Restore-PcRegistryTree', 'Test-PcParentTrusted',
+    'Get-PcMsiInstallLocation') {
     $script:PgSaved[$name] = (Get-Item -LiteralPath "function:$name").ScriptBlock
 }
 
@@ -160,11 +161,15 @@ function Reset-PgPlan([string]$Key, [int]$ExitAt = 1, [int]$ExitCode = 0, [int]$
     $script:PgProcess = $null
 }
 
-function script:Test-PcUninstallerTrusted([string]$Path, [hashtable]$Cache) { -not ((Test-PcPathSame $Path $script:PgUntrusted) -or (Test-PcPathUnder $Path $script:PgUntrusted)) }
+function script:Test-PcUninstallerTrusted([string]$Path, [hashtable]$Cache, [switch]$WithSiblings) { -not ((Test-PcPathSame $Path $script:PgUntrusted) -or (Test-PcPathUnder $Path $script:PgUntrusted)) }
 function script:Test-PcRegistryKeyTrusted($Key) { $Key.PSChildName -notlike '*Weak*' }
 function script:Test-PcRegistryTreeTrusted([string]$Key) { $Key -notlike '*Weak*' }
 $script:PgSystemClaims = @()
 function script:Get-PcSystemClaims { $script:PgSystemClaims }
+# Like the real ProgramData, whose vendor folders let users create subfolders
+function script:Test-PcParentTrusted([string]$Path) { $Path -notlike '*\ProgramData*' }
+$script:PgMsiLocations = @{}
+function script:Get-PcMsiInstallLocation([string]$ProductCode) { [string]$script:PgMsiLocations[$ProductCode.ToUpperInvariant()] }
 function script:Get-PcUninstallRoots {
     @(
         @{ Path = "$script:PgUninstallKey\64"; Scope = 'machine'; View = '64' }
@@ -292,13 +297,17 @@ try {
             New-PgKey "$k64\LooseFolder" @{ DisplayName = 'Loose Folder'; UninstallString = 'MsiExec.exe /X{2A2B3C4D-1111-2222-3333-444455556666}'
                 InstallLocation = (Join-Path $script:PgUntrusted 'Loose') }
             New-PgKey "$k64\OddLocation" @{ DisplayName = 'Odd Location'; UninstallString = "`"$good`""; InstallLocation = '\\server\share\Odd' }
+            # No InstallLocation (common for MSI): Windows Installer's own record of where it lives counts
+            $loose = '{3A2B3C4D-1111-2222-3333-444455556666}'
+            New-PgKey "$k64\$loose" @{ DisplayName = 'Msi Loose'; UninstallString = "MsiExec.exe /X$loose"; WindowsInstaller = 1 }
+            $script:PgMsiLocations[$loose] = Join-Path $script:PgUntrusted 'MsiLoose'
             # REG_EXPAND_SZ naming a variable this process has set: never expanded from the environment
             New-Item -Path "$k64\EnvApp" -Force | Out-Null
             New-ItemProperty -LiteralPath "$k64\EnvApp" -Name DisplayName -Value 'Env App' | Out-Null
             New-ItemProperty -LiteralPath "$k64\EnvApp" -Name UninstallString -Value '%PCTESTPROGRAMS%\Env App\unins000.exe' -PropertyType ExpandString | Out-Null
 
             $list = @(Get-PcInstalledPrograms -Roots (Get-PcUninstallRoots))
-            Assert-Equal 'Bad App|Dup App|Env App|Good App|Loose Folder|Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810|Msi App|Odd Location|Realtek Audio Driver|User App|Weak Key App|Winget Thing' (($list | ForEach-Object Name) -join '|') 'listed, sorted by name, one Dup App'
+            Assert-Equal 'Bad App|Dup App|Env App|Good App|Loose Folder|Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810|Msi App|Msi Loose|Odd Location|Realtek Audio Driver|User App|Weak Key App|Winget Thing' (($list | ForEach-Object Name) -join '|') 'listed, sorted by name, one Dup App'
             $byName = @{}; foreach ($p in $list) { $byName[$p.Name] = $p }
             $a = $byName['Good App']
             Assert-Equal "machine|64|GoodApp|$k64\GoodApp|1.2.3|Acme" ('{0}|{1}|{2}|{3}' -f $a.Id, $a.Key, $a.Version, $a.Publisher) 'identity'
@@ -315,10 +324,11 @@ try {
             $m = $byName['Msi App']
             Assert-Equal "elevated|True|$g|/x $g" ('{0}|{1}|{2}|{3}' -f $m.Launch, $m.IsMsi, $m.ProductCode, $m.Command.Arguments) 'MSI'
             Assert-True ($null -eq $m.InstallDate -and $null -eq $m.SizeBytes) 'a date not in yyyyMMdd and a zero size are unknown'
-            foreach ($n in 'Weak Key App', 'Loose Folder', 'Odd Location') {
+            foreach ($n in 'Weak Key App', 'Loose Folder', 'Odd Location', 'Msi Loose') {
                 Assert-Equal 'settings|untrusted' ('{0}|{1}' -f $byName[$n].Launch, $byName[$n].LaunchWhy) "never elevated: $n"
             }
-        } finally { Remove-Item Env:\PCTESTPROGRAMS -ErrorAction SilentlyContinue }
+            Assert-Equal '9FB2B143C0AA06044B5850BFC765C1A1' (ConvertTo-PcPackedGuid '{341B2BF9-AA0C-4060-B485-05FB7C561C1A}') 'Windows Installer packed product code'
+        } finally { Remove-Item Env:\PCTESTPROGRAMS -ErrorAction SilentlyContinue; $script:PgMsiLocations = @{} }
     }
 
     Test-Case 'programs: an uninstall waits for its key to go, past an uninstaller that exits at once' {
@@ -358,22 +368,33 @@ try {
         Assert-Equal 'restartToFinish|True' ('{0}|{1}' -f $r.Result, $r.KeyGone) 'restart to finish'
     }
 
-    Test-Case 'programs: the uninstaller gets an admin-only Temp, a fixed PATH and no .NET loader variables' {
+    Test-Case 'programs: the uninstaller gets an environment built only from known folders, with an admin-only Temp' {
         $saved = @{}
-        foreach ($n in 'COR_ENABLE_PROFILING', 'COMPlus_ETWEnabled', 'DOTNET_STARTUP_HOOKS') { $saved[$n] = [Environment]::GetEnvironmentVariable($n); [Environment]::SetEnvironmentVariable($n, 'x') }
+        foreach ($n in 'COR_ENABLE_PROFILING', 'COMPlus_ETWEnabled', 'DOTNET_STARTUP_HOOKS', 'CORECLR_PROFILER', 'JAVA_TOOL_OPTIONS', 'OPENSSL_CONF', 'QT_PLUGIN_PATH', 'ComSpec') {
+            $saved[$n] = [Environment]::GetEnvironmentVariable($n)
+        }
+        foreach ($n in 'COR_ENABLE_PROFILING', 'COMPlus_ETWEnabled', 'DOTNET_STARTUP_HOOKS', 'CORECLR_PROFILER', 'JAVA_TOOL_OPTIONS', 'OPENSSL_CONF', 'QT_PLUGIN_PATH') { [Environment]::SetEnvironmentVariable($n, 'x') }
+        # What a same-user program could set for an elevated child (SystemRoot itself can't be
+        # changed here: this very process would stop finding its own .NET assemblies)
+        [Environment]::SetEnvironmentVariable('ComSpec', (Join-Path $testData 'evil.exe'))
         try {
             $exe = Join-Path $script:PgTrusted 'Good App\unins000.exe'
             $temp = Join-Path $testData 'uninstall-temp\abc'
             $info = New-PcUninstallerStartInfo ([pscustomobject]@{ FilePath = $exe; Arguments = '/x "a b"' }) $temp
             $vars = $info.EnvironmentVariables
             $system = [Environment]::GetFolderPath('System')
+            $windows = [Environment]::GetFolderPath('Windows')
             Assert-Equal "$exe|/x `"a b`"|False|$(Split-Path $exe -Parent)" ('{0}|{1}|{2}|{3}' -f $info.FileName, $info.Arguments, $info.UseShellExecute, $info.WorkingDirectory) 'no shell'
             Assert-Equal "$temp|$temp" ('{0}|{1}' -f $vars['TEMP'], $vars['TMP']) 'Temp'
-            Assert-Equal "$system;$([Environment]::GetFolderPath('Windows'));$system\Wbem;$system\WindowsPowerShell\v1.0" $vars['PATH'] 'PATH'
-            Assert-Equal ([Environment]::GetFolderPath('Windows')) $vars['SystemRoot'] 'SystemRoot from the known folder'
-            Assert-Equal ([Environment]::GetFolderPath('ProgramFiles')) $vars['ProgramFiles'] 'ProgramFiles from the known folder'
-            $left = @($vars.Keys | Where-Object { $_ -like 'COR_*' -or $_ -like 'COMPlus_*' -or $_ -like 'DOTNET_*' })
-            Assert-Equal 0 $left.Count "loader variables dropped: $($left -join ', ')"
+            Assert-Equal "$system;$windows;$system\Wbem;$system\WindowsPowerShell\v1.0" $vars['PATH'] 'PATH'
+            Assert-Equal "$windows|$windows|$system\cmd.exe" ('{0}|{1}|{2}' -f $vars['SystemRoot'], $vars['windir'], $vars['ComSpec']) 'from the known folders, not the variables'
+            Assert-Equal ([Environment]::GetFolderPath('LocalApplicationData')) $vars['LOCALAPPDATA'] 'the account''s own folders'
+            $allowed = @('SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'OS', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
+                'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'USERPROFILE', 'APPDATA',
+                'LOCALAPPDATA', 'COMPUTERNAME', 'USERNAME', 'USERDOMAIN', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER',
+                'PROCESSOR_LEVEL', 'PROCESSOR_REVISION')
+            $extra = @($vars.Keys | Where-Object { $allowed -notcontains $_ })
+            Assert-Equal 0 $extra.Count "only the allowed names: $($extra -join ', ')"
         } finally { foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) } }
     }
 
@@ -627,9 +648,9 @@ try {
             'O:BAD:(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)' = $true
             "O:${ti}D:(A;;KA;;;SY)(A;;KR;;;BU)" = $true
             'O:BAD:(A;;0x20039;;;WD)' = $true                  # Everyone: read and create link
-            'O:BAD:(A;;0x3001F;;;S-1-5-13)' = $true            # TERMINAL SERVER USER
             'O:BAD:(A;CIIO;KA;;;BU)' = $true                   # only for keys created later
             'O:BAD:(D;;KA;;;BU)' = $true                       # a deny entry grants nothing
+            'O:BAD:(A;CI;KA;;;CO)(A;;KA;;;OW)' = $true         # CREATOR OWNER (as on HKLM\SOFTWARE), OWNER RIGHTS
             'O:BUD:(A;;KA;;;SY)' = $false                      # owned by Users
             'O:BAD:(A;;KA;;;BU)' = $false
             'O:BAD:(A;;KW;;;AU)' = $false
@@ -644,6 +665,11 @@ try {
             Assert-Equal $cases[$sddl] ([PitCrew.SafeRegistry]::IsAdminOnly($bytes)) $sddl
         }
         Assert-Equal $false ([PitCrew.SafeRegistry]::IsAdminOnly($null)) 'nothing to read'
+        # With the relaxed Terminal Server mode on (TSUserEnabled = 1), that group writes for real
+        $sd = [Security.AccessControl.RawSecurityDescriptor]::new('O:BAD:(A;;0x3001F;;;S-1-5-13)')
+        $bytes = New-Object byte[] $sd.BinaryLength
+        $sd.GetBinaryForm($bytes, 0)
+        Assert-Equal 'True|False' ('{0}|{1}' -f [PitCrew.SafeRegistry]::IsAdminOnly($bytes, $false), [PitCrew.SafeRegistry]::IsAdminOnly($bytes, $true)) 'TERMINAL SERVER USER counted only in that mode'
     }
 
     Test-Case 'programs: roots, denied names, per-user places and another account are respected' {
@@ -813,6 +839,16 @@ try {
         New-Item -Path $r.RegistryUser -Force | Out-Null
         Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($moved[0].EntryId))[0].Result 'restored once the link is gone'
         Assert-Equal 'b' (Get-ItemProperty -LiteralPath "$($r.RegistryUser)\Foo Editor").A 'value back'
+
+        # Under HKLM, the key it goes back into must be one only administrators can change: a key
+        # the test user owns is refused, before anything is written
+        $file = Join-Path $testData 'ancestor.pcreg'
+        $parts = ConvertTo-PcRegistryParts "$($r.RegistryUser)\Foo Editor"
+        Assert-Equal '' ([PitCrew.SafeRegistry]::Save($parts.Hive, $parts.Sub, $file)) 'saved'
+        $target = ConvertTo-PcRegistryParts "$($r.RegistryUser)\Elsewhere"
+        $why = [PitCrew.SafeRegistry]::Restore($target.Hive, $target.Sub, $file, $true)
+        Assert-True ($why -like '*changed by users*' -and -not (Test-Path -LiteralPath "$($r.RegistryUser)\Elsewhere")) "refused: $why"
+        Remove-Item -LiteralPath $file -Force
     }
 
     Test-Case 'programs: per-user items go back only to their own account' {
@@ -853,7 +889,7 @@ try {
         # for a junction into the other entry
         New-PgJunction (Join-Path $a.StoredPath 'swapped') $b.StoredPath
         $aRoot = [PitCrew.SafeDelete]::FinalPath((Split-Path $a.StoredPath -Parent))
-        Assert-Equal $false ([PitCrew.SafeDelete]::Delete((Join-Path $a.StoredPath 'swapped\settings.json'), $aRoot)) 'a file reached through it is outside the entry'
+        Assert-Equal $false ([PitCrew.SafeMove]::Delete((Join-Path $a.StoredPath 'swapped\settings.json'), $aRoot)) 'a file reached through it is outside the entry'
         Assert-Equal 'removed' @(Remove-PcQuarantine -Ids @($a.Id))[0].Result 'deleted'
         Assert-True ([IO.File]::Exists((Join-Path $b.StoredPath 'settings.json'))) 'the other entry is untouched'
         Assert-Equal 'removed' @(Remove-PcQuarantine -Ids @($b.Id))[0].Result 'the other one deleted too'
@@ -876,11 +912,12 @@ try {
         Assert-True ([IO.File]::Exists("$($r.ProgramFiles)\Acme\Tools\Foo\f.txt")) 'two levels recreated'
     }
 
-    Test-Case 'programs: folders deeper than 260 characters are measured, moved and deleted' {
+    Test-Case 'programs: folders deeper than 260 (and 1024) characters are measured, moved and deleted' {
         $r = New-PgLeftoverTree
         $deep = "$($r.LocalAppData)\Deep Editor"
         try {
-            [void][PitCrewTest.ProgramsFixtures]::MakeDeep($deep, 12, ('d' * 30), 777)
+            $file = [PitCrewTest.ProgramsFixtures]::MakeDeep($deep, 32, ('d' * 30), 777)
+            Assert-True ($file.Length -gt 1024) "deeper than 1024 characters ($($file.Length))"
             $found = @(Find-PcLeftovers -Snapshot (New-PgSnapshot -Name 'Deep Editor' -Publisher 'Nobody') -Roots $r) | Where-Object Path -eq $deep
             Assert-Equal ([int64]777) $found.Bytes 'measured at any depth'
             $moved = @(Move-PcToQuarantine -Items @($found) -Program 'Deep Editor' -Roots $r)
@@ -892,6 +929,219 @@ try {
             Remove-PgDeep $deep
             foreach ($d in @(Get-ChildItem -LiteralPath (Join-Path $testData 'quarantine') -Directory -ErrorAction SilentlyContinue)) { Remove-PgDeep $d.FullName }
         }
+    }
+
+    Test-Case 'programs: command lines, scheduled task files and COM servers name the folders that stay claimed' {
+        $pf = [Environment]::GetFolderPath('ProgramFiles')
+        $pd = [Environment]::GetFolderPath('CommonApplicationData')
+        $win = [Environment]::GetFolderPath('Windows')
+        $got = @(Get-PcCommandFolders @(
+            "$pf\Acme Tools\upd.exe /run"
+            '"%ProgramData%\Acme\Acme Updater\upd.exe" -s'
+            "$win\System32\WindowsPowerShell\v1.0\powershell.exe -File C:\Tools\Job\run.ps1"
+            '\??\C:\Drivers\Acme\acme.sys'
+            'system32\drivers\acme2.sys'
+            '%LOCALAPPDATA%\Nothing\x.exe'))
+        foreach ($want in "$pf\Acme Tools", "$pd\Acme\Acme Updater", 'C:\Tools\Job', 'C:\Drivers\Acme', "$win\system32\drivers") {
+            Assert-True (@($got | Where-Object { Test-PcPathSame $_ $want }).Count -eq 1) "claimed once: $want (got $($got -join '; '))"
+        }
+        Assert-True (-not ($got -like '*Nothing*')) 'a per-user variable is not guessed'
+
+        # A scheduled task file: its command (one path, spaces and all) and the paths in its arguments
+        $tasks = Join-Path $testData 'tasks\Acme'
+        [void][IO.Directory]::CreateDirectory($tasks)
+        $xml = '<?xml version="1.0" encoding="UTF-16"?><Task><Actions><Exec><Command>C:\ProgramData\Acme\Acme Updater\upd.exe</Command>' +
+            '<Arguments>--config &quot;C:\ProgramData\Acme\cfg\a.ini&quot;</Arguments></Exec></Actions></Task>'
+        [IO.File]::WriteAllText((Join-Path $tasks 'Update'), $xml, [Text.Encoding]::Unicode)
+        $fields = @([PitCrew.ProgramClaims]::TaskCommands((Join-Path $testData 'tasks')))
+        Assert-Equal '"C:\ProgramData\Acme\Acme Updater\upd.exe"|--config "C:\ProgramData\Acme\cfg\a.ini"' ($fields -join '|') 'task fields'
+        $folders = @(Get-PcCommandFolders $fields)
+        Assert-Equal 'C:\ProgramData\Acme\Acme Updater|C:\ProgramData\Acme\cfg' ($folders -join '|') 'task folders'
+
+        # COM servers, both kinds
+        $clsid = "$testKey\com\CLSID"
+        New-PgKey "$clsid\{11111111-2222-3333-4444-555555555555}\LocalServer32" @{ '(default)' = "`"$pf\Acme\srv.exe`" /automation" }
+        New-PgKey "$clsid\{66666666-2222-3333-4444-555555555555}\InprocServer32" @{ '(default)' = "$pf\Acme Shell\ext.dll" }
+        $servers = @([PitCrew.ProgramClaims]::ComServers('HKCU', $clsid.Substring('HKCU:\'.Length)))
+        Assert-Equal "`"$pf\Acme\srv.exe`" /automation|$pf\Acme Shell\ext.dll" (($servers | Sort-Object) -join '|') 'COM servers'
+    }
+
+    Test-Case 'programs: right before moving, what a service, task or running program uses is refused again' {
+        $r = New-PgLeftoverTree
+        $script:PgOtherVolume = ''
+        $item = [pscustomobject]@{ Id = 'p'; Kind = 'folder'; Path = "$($r.ProgramFiles)\Acme\Foo Editor" }
+        try {
+            # A task created after the search
+            $script:PgSystemClaims = @("$($r.ProgramFiles)\Acme\Foo Editor")
+            $res = @(Move-PcToQuarantine -Items @($item) -Program 'Foo Editor' -Roots $r)
+            Assert-True ($res[0].Result -eq 'failed' -and $res[0].Error -like 'Still used*') "claimed: $($res[0].Error)"
+            $script:PgSystemClaims = @()
+            # Started after the search
+            $script:PgRunning = @("$($r.ProgramFiles)\Acme\Foo Editor\foo.exe")
+            $res = @(Move-PcToQuarantine -Items @($item) -Program 'Foo Editor' -Roots $r)
+            Assert-Equal "failed|$(Get-PcText 'programs.why.inUse')" ('{0}|{1}' -f $res[0].Result, $res[0].Error) 'running'
+            Assert-True ([IO.File]::Exists("$($r.ProgramFiles)\Acme\Foo Editor\foo.exe")) 'still there'
+        } finally { $script:PgSystemClaims = @(); $script:PgRunning = @() }
+        $res = @(Move-PcToQuarantine -Items @($item) -Program 'Foo Editor' -Roots $r)
+        Assert-Equal 'moved' $res[0].Result 'moved once nothing uses it'
+        Assert-Equal 'removed' @(Remove-PcQuarantine -Ids @($res[0].EntryId))[0].Result 'cleared'
+    }
+
+    Test-Case 'programs: a machine folder moved out of a folder users can write to leaves an admin-only tombstone, removed again on restore' {
+        $r = New-PgLeftoverTree
+        $script:PgOtherVolume = ''; $script:PgRunning = @()
+        $pdItem = [pscustomobject]@{ Id = 'd'; Kind = 'folder'; Path = "$($r.ProgramData)\Foo Editor" }
+        $pfItem = [pscustomobject]@{ Id = 'f'; Kind = 'folder'; Path = "$($r.ProgramFiles)\Acme\Foo Editor" }
+        $moved = @(Move-PcToQuarantine -Items @($pdItem, $pfItem) -Program 'Foo Editor' -Roots $r)
+        Assert-Equal 'moved|moved' (($moved | ForEach-Object Result) -join '|') ("moved: " + (($moved | ForEach-Object Error) -join ' / '))
+        $q = @(Get-PcQuarantine)
+        $pd = $q | Where-Object Id -eq $moved[0].EntryId
+        $pf = $q | Where-Object Id -eq $moved[1].EntryId
+        Assert-Equal 'True|False' ('{0}|{1}' -f $pd.Tombstone, $pf.Tombstone) 'only where users can write the parent'
+        Assert-True ([IO.Directory]::Exists($pdItem.Path) -and @(Get-ChildItem -LiteralPath $pdItem.Path -Force).Count -eq 0) 'an empty folder holds the path'
+        Assert-True (-not (Test-PcPathPresent $pfItem.Path)) 'nothing left in Program Files'
+        $acl = Get-Acl -LiteralPath $pdItem.Path
+        $users = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' })
+        Assert-True ($acl.AreAccessRulesProtected -and $users.Count -eq 1 -and -not ([int]$users[0].FileSystemRights -band (2 + 4 + 64 + 65536 + 262144 + 524288))) "admin only, Users may read: $($acl.Sddl)"
+        $again = Get-PgRel @(Find-PcLeftovers -Snapshot (New-PgSnapshot -Location '') -Roots $r)
+        Assert-True (-not ($again -like 'folder:ProgramData\Foo Editor:*')) "the tombstone is not offered as a leftover: $($again -join ', ')"
+        # The real rule: only administrators can create anything in Program Files and Windows;
+        # ProgramData and a folder the test user made are open
+        $realParent = $script:PgSaved['Test-PcParentTrusted']
+        Assert-Equal 'True|True|True|False|False' (@('ProgramFiles', 'ProgramFilesX86', 'Windows', 'CommonApplicationData' | ForEach-Object { & $realParent ([Environment]::GetFolderPath($_)) }) + (& $realParent $script:PgLo) -join '|') 'real parent rule'
+        $back = @(Restore-PcQuarantine -Ids @($pd.Id, $pf.Id))
+        Assert-Equal 'restored|restored' (($back | ForEach-Object Result) -join '|') ("restored: " + (($back | ForEach-Object Error) -join ' / '))
+        Assert-True ([IO.File]::Exists("$($pdItem.Path)\x.dat")) 'the folder is back in place of the tombstone'
+
+        # A tombstone that is no longer just PitCrew's (something was put in it) is never removed
+        $moved = @(Move-PcToQuarantine -Items @($pdItem) -Program 'Foo Editor' -Roots $r)
+        New-PgFile "$($pdItem.Path)\planted.exe" 1
+        Assert-Equal 'exists' @(Restore-PcQuarantine -Ids @($moved[0].EntryId))[0].Result 'not over something else'
+        Assert-True ([IO.File]::Exists("$($pdItem.Path)\planted.exe")) 'left alone'
+        Remove-Item -LiteralPath "$($pdItem.Path)\planted.exe" -Force
+        Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($moved[0].EntryId))[0].Result 'restored once it is empty again'
+
+        # The real tombstone is created by handle with its own permissions
+        $tomb = "$($r.ProgramData)\Real Tomb"
+        Assert-Equal '' (New-PcTombstone $tomb) 'created'
+        Assert-True ((Get-Acl -LiteralPath $tomb).AreAccessRulesProtected) 'protected'
+        Assert-True (Remove-PcTombstone $tomb) 'removed while still ours'
+    }
+
+    Test-Case 'programs: quarantine entries are closed to other accounts, older ones are closed when read, and keys keep their permissions' {
+        $r = New-PgLeftoverTree
+        $script:PgOtherVolume = ''; $script:PgRunning = @()
+        $key = "$($r.RegistryUser)\Foo Editor"
+        # A key only its owner and SYSTEM can read
+        $handle = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($key.Substring('HKCU:\'.Length),
+            [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Security.AccessControl.RegistryRights]'ChangePermissions, ReadKey')
+        try {
+            # Only the DACL section: a fresh RegistrySecurity would also try to write owner and group
+            $rs = $handle.GetAccessControl('Access')
+            $rs.SetSecurityDescriptorSddlForm("D:P(A;CI;KA;;;$(Get-PcCurrentUserSid))(A;CI;KA;;;SY)", 'Access')
+            $handle.SetAccessControl($rs)
+        } finally { $handle.Close() }
+        $before = (Get-Item -LiteralPath $key).GetAccessControl().Sddl
+        Assert-True ($before -match 'D:P') "set up: $before"
+        # The real data folder lets Users read what is inside; the test folder gets the same
+        $quarantine = Get-PcDataPath 'quarantine'
+        $qacl = Get-Acl -LiteralPath $quarantine
+        $qacl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545'),
+            'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+        Set-Acl -LiteralPath $quarantine -AclObject $qacl
+        $items = @(
+            [pscustomobject]@{ Id = 'k'; Kind = 'registry'; Path = $key }
+            [pscustomobject]@{ Id = 'f'; Kind = 'folder'; Path = "$($r.LocalAppData)\Foo Editor" })
+        $moved = @(Move-PcToQuarantine -Items $items -Program 'Foo Editor' -Roots $r)
+        Assert-Equal 'moved|moved' (($moved | ForEach-Object Result) -join '|') ("moved: " + (($moved | ForEach-Object Error) -join ' / '))
+        $q = @(Get-PcQuarantine)
+        $broad = @('S-1-5-32-545', 'S-1-1-0', 'S-1-5-11', 'S-1-5-4')
+        foreach ($e in $q) {
+            foreach ($p in @((Split-Path $e.StoredPath -Parent)) + @($q | Where-Object Kind -eq 'registry' | ForEach-Object StoredPath)) {
+                $acl = Get-Acl -LiteralPath $p
+                $open = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $broad -contains $_.IdentityReference.Value })
+                Assert-True ($open.Count -eq 0) "closed to other accounts: $p"
+            }
+        }
+        $keyEntry = $q | Where-Object Id -eq $moved[0].EntryId
+        $folderEntry = $q | Where-Object Id -eq $moved[1].EntryId
+        Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($keyEntry.Id))[0].Result 'key restored'
+        # Same owner, group, protection and entries; only the auto-inherited mark (AI), which grants nothing, isn't kept
+        Assert-Equal ($before -replace '(D:P?)AI', '$1') ((Get-Item -LiteralPath $key).GetAccessControl().Sddl -replace '(D:P?)AI', '$1') 'the key came back with its own owner and permissions'
+
+        # An entry folder from before entries were closed: closed when the quarantine is read, and
+        # what is inside keeps its own permissions
+        $dir = Split-Path $folderEntry.StoredPath -Parent
+        $open = New-Object Security.AccessControl.RawSecurityDescriptor "D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;FA;;;$(Get-PcCurrentUserSid))"
+        $bytes = New-Object byte[] $open.BinaryLength
+        $open.GetBinaryForm($bytes, 0)
+        Assert-Equal '' ([PitCrew.SafeMove]::SetFolderSecurity($dir, $bytes)) 'opened, as older versions left it'
+        $inside = (Get-Acl -LiteralPath $folderEntry.StoredPath).Sddl
+        [void](Get-PcQuarantine)
+        $acl = Get-Acl -LiteralPath $dir
+        Assert-True ($acl.AreAccessRulesProtected -and -not ($acl.Sddl -match ';BU\)')) "closed again: $($acl.Sddl)"
+        Assert-Equal $inside (Get-Acl -LiteralPath $folderEntry.StoredPath).Sddl 'the moved folder keeps its permissions'
+        Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($folderEntry.Id))[0].Result 'folder restored'
+    }
+
+    Test-Case 'programs: older saved keys still restore, and a key whose name a file can''t keep is not moved' {
+        $r = New-PgLeftoverTree
+        # A version 1 file: no permissions kept
+        $id = [guid]::NewGuid().ToString()
+        $qdir = Join-Path $testData 'quarantine'
+        $entryDir = New-PcEntryFolder (Get-PcDataPath 'quarantine') $id
+        $file = Join-Path $entryDir 'key.pcreg'
+        $stream = [IO.File]::Create($file)
+        $w = New-Object IO.BinaryWriter($stream, [Text.Encoding]::UTF8)
+        try {
+            $w.Write('PitCrew registry 1')
+            $w.Write([int]1); $w.Write('A'); $w.Write([uint32]1)
+            $data = [Text.Encoding]::Unicode.GetBytes("b`0"); $w.Write([int]$data.Length); $w.Write($data)
+            $w.Write([int]0)
+        } finally { $w.Dispose() }
+        $original = "$($r.RegistryUser)\Old Tool"
+        Write-PcJson (Get-PcQuarantineFile) ([pscustomobject]@{ version = 1; entries = @([ordered]@{ id = $id; program = 'Old Tool'; kind = 'registry'
+            originalPath = $original; storedPath = $file; bytes = $null; date = (Get-Date).ToString('o'); sid = (Get-PcCurrentUserSid) }) })
+        Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($id))[0].Result 'version 1 restored'
+        Assert-Equal 'b' (Get-ItemProperty -LiteralPath $original).A 'its value'
+
+        # Half of a surrogate pair in a key name would come back as another name
+        $odd = "$($r.RegistryUser)\Odd Tool"
+        New-PgKey $odd @{ A = 'b' }
+        [void][Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(($odd.Substring('HKCU:\'.Length) + "\bad$([char]0xD800)x"))
+        $res = @(Move-PcToQuarantine -Items @([pscustomobject]@{ Id = 'o'; Kind = 'registry'; Path = $odd }) -Program 'Odd Tool' -Roots $r)
+        Assert-True ($res[0].Result -eq 'failed' -and $res[0].Error -like '*exactly*') "refused: $($res[0].Error)"
+        Assert-Equal 'b' (Get-ItemProperty -LiteralPath $odd).A 'untouched'
+        Assert-Equal 0 @(Get-PcQuarantine).Count 'nothing recorded'
+    }
+
+    Test-Case 'programs: a machine key that stops halfway on restore is checked too, and a missing machine parent is never recreated under a folder users can write to' {
+        $r = New-PgLeftoverTree
+        $script:PgOtherVolume = ''; $script:PgRunning = @()
+        $key = "$($r.RegistryMachine)\Acme\Foo Editor"
+        $moved = @(Move-PcToQuarantine -Items @([pscustomobject]@{ Id = 'k'; Kind = 'registry'; Path = $key }) -Program 'Foo Editor' -Roots $r)
+        $script:PgHalfKey = $key
+        function script:Restore-PcRegistryTree($Parts, [string]$File) { New-Item -Path $script:PgHalfKey -Force | Out-Null; throw 'fake: stopped halfway' }
+        function script:Test-PcRegistryTreeTrusted([string]$Key) { $false }
+        try {
+            $back = @(Restore-PcQuarantine -Ids @($moved[0].EntryId))
+            Assert-True ($back[0].Result -eq 'failed' -and $back[0].Error -like '*stopped halfway*') "failed: $($back[0].Error)"
+            Assert-True (-not (Test-Path -LiteralPath $key)) 'the half-written key users could change is deleted again'
+        } finally {
+            Set-Item -LiteralPath 'function:script:Restore-PcRegistryTree' $script:PgSaved['Restore-PcRegistryTree']
+            Set-Item -LiteralPath 'function:script:Test-PcRegistryTreeTrusted' { param([string]$Key) $Key -notlike '*Weak*' }
+        }
+        Assert-True (@(Get-PcQuarantine) | Where-Object Id -eq $moved[0].EntryId).Partial 'marked so the next try completes it'
+        Assert-Equal 'restored' @(Restore-PcQuarantine -Ids @($moved[0].EntryId))[0].Result 'restored on the next try'
+
+        # A machine folder whose parent chain is gone, under a folder users can write to
+        New-PgFile "$($r.ProgramData)\Acme2\Tool\Foo\f.txt" 1
+        $moved = @(Move-PcToQuarantine -Items @([pscustomobject]@{ Id = 'f'; Kind = 'folder'; Path = "$($r.ProgramData)\Acme2\Tool\Foo" }) -Program 'Foo' -Roots $r)
+        Assert-Equal 'moved' $moved[0].Result "moved: $($moved[0].Error)"
+        Remove-Item -LiteralPath "$($r.ProgramData)\Acme2" -Recurse -Force
+        $back = @(Restore-PcQuarantine -Ids @($moved[0].EntryId))
+        Assert-True ($back[0].Result -eq 'failed' -and $back[0].Error -like '*other users*') "refused: $($back[0].Error)"
+        Assert-True (-not (Test-PcPathPresent "$($r.ProgramData)\Acme2")) 'nothing created'
     }
 
     Test-Case 'programs: the sandbox guard refuses anything outside the test folder and key, and a gone item is skipped' {
@@ -980,7 +1230,7 @@ try {
 } finally {
     foreach ($name in $script:PgSaved.Keys) { Set-Item -LiteralPath "function:script:$name" $script:PgSaved[$name] }
     Remove-Item Env:\PCTESTPROGRAMS -ErrorAction SilentlyContinue
-    foreach ($folder in $script:PgLo, $script:PgBase, (Join-Path $testData 'quarantine'), (Join-Path $testData 'uninstall-temp')) {
+    foreach ($folder in $script:PgLo, $script:PgBase, (Join-Path $testData 'quarantine'), (Join-Path $testData 'uninstall-temp'), (Join-Path $testData 'tasks')) {
         Remove-PgLinks $folder
         Remove-PgDeep $folder
         Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue

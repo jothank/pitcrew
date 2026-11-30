@@ -101,13 +101,19 @@ namespace PitCrew {
             return CreateFileW(path, access, SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, IntPtr.Zero);
         }
         static string Final(SafeFileHandle h) {
-            var sb = new StringBuilder(1024);
-            uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
-            if (n == 0 || n >= sb.Capacity) return null;
-            string p = sb.ToString();
-            if (p.StartsWith(@"\\?\UNC\")) return @"\\" + p.Substring(8);
-            if (p.StartsWith(@"\\?\")) return p.Substring(4);
-            return p;
+            // Grown when the path is longer than the buffer (the call then says how long it is)
+            uint size = 1024;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                var sb = new StringBuilder((int)size);
+                uint n = GetFinalPathNameByHandleW(h, sb, size, 0);
+                if (n == 0) return null;
+                if (n >= size) { size = n + 1; continue; }
+                string p = sb.ToString();
+                if (p.StartsWith(@"\\?\UNC\")) return @"\\" + p.Substring(8);
+                if (p.StartsWith(@"\\?\")) return p.Substring(4);
+                return p;
+            }
+            return null;
         }
         static bool Same(string a, string b) {
             return a != null && b != null && string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
@@ -160,6 +166,23 @@ namespace PitCrew {
             }
         }
 
+        // Deletes a file or an empty folder by handle, never a link, only when it really sits under
+        // rootFinal: SafeDelete's rules (src\Modules\Cleanup.ps1) without its 1024-character limit
+        // on the real path, so trees of any depth can be deleted
+        public static bool Delete(string path, string rootFinal) {
+            if (string.IsNullOrEmpty(rootFinal)) return false;
+            using (var h = Open(path, DELETE | READ_ATTRIBUTES)) {
+                if (h.IsInvalid) return false;
+                FileInfo info;
+                if (!GetFileInformationByHandle(h, out info) || (info.Attributes & ATTR_REPARSE) != 0) return false;
+                string real = Final(h);
+                if (real == null || !real.StartsWith(rootFinal.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+                // FileDispositionInfoEx: DELETE | IGNORE_READONLY_ATTRIBUTE; older builds: FileDispositionInfo
+                if (SetFileInformationByHandle(h, 21, BitConverter.GetBytes(0x1 | 0x10), 4)) return true;
+                return SetFileInformationByHandle(h, 4, new byte[] { 1 }, 1);
+            }
+        }
+
         // Deletes a junction or symbolic link itself (never what it points to), only when the link
         // really sits under rootFinal. SafeDelete refuses links, so this one only takes links.
         public static bool DeleteLink(string path, string rootFinal) {
@@ -171,6 +194,69 @@ namespace PitCrew {
                 string real = Final(h);
                 if (real == null || !real.StartsWith(rootFinal.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return false;
                 return SetFileInformationByHandle(h, 4, new byte[] { 1 }, 1);   // FileDispositionInfo
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct UnicodeString { public ushort Length, MaximumLength; public IntPtr Buffer; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ObjectAttributes { public int Length; public IntPtr RootDirectory, ObjectName; public uint Attributes; public IntPtr SecurityDescriptor, SecurityQualityOfService; }
+        [DllImport("ntdll.dll")]
+        static extern int NtCreateFile(out IntPtr handle, uint access, ref ObjectAttributes attributes, out IoStatus status, IntPtr allocationSize,
+            uint fileAttributes, uint share, uint disposition, uint options, IntPtr ea, uint eaLength);
+        [DllImport("ntdll.dll")]
+        static extern int NtClose(IntPtr handle);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool SetKernelObjectSecurity(SafeFileHandle handle, uint information, byte[] descriptor);
+
+        // Creates parent\leaf as a new folder by handle: the parent is opened without following a
+        // link and checked to be exactly where named, the new name is relative to that open handle,
+        // and nothing may exist there yet. descriptor: the new folder's security, set as it is
+        // created (null: inherited from the parent). "" when created.
+        public static string CreateChildFolder(string parent, string leaf, byte[] descriptor) {
+            if (string.IsNullOrEmpty(leaf) || leaf == "." || leaf == ".." || leaf.IndexOfAny(new char[] { '\\', '/', ':' }) >= 0) return "invalid name";
+            using (var dir = Open(parent, LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES | SYNCHRONIZE | 0x4)) {   // FILE_ADD_SUBDIRECTORY
+                if (dir.IsInvalid) return Failed("cannot open " + parent);
+                FileInfo info;
+                if (!GetFileInformationByHandle(dir, out info)) return Failed("cannot read " + parent);
+                if ((info.Attributes & ATTR_REPARSE) != 0 || (info.Attributes & ATTR_DIRECTORY) == 0) return "not a plain folder: " + parent;
+                if (!Same(Final(dir), parent)) return "not where expected: " + parent;
+                IntPtr nameBuffer = Marshal.StringToHGlobalUni(leaf);
+                IntPtr name = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(UnicodeString)));
+                GCHandle pin = new GCHandle();
+                try {
+                    var us = new UnicodeString { Length = (ushort)(leaf.Length * 2), MaximumLength = (ushort)(leaf.Length * 2 + 2), Buffer = nameBuffer };
+                    Marshal.StructureToPtr(us, name, false);
+                    var oa = new ObjectAttributes { Length = Marshal.SizeOf(typeof(ObjectAttributes)), RootDirectory = dir.DangerousGetHandle(), ObjectName = name, Attributes = 0x40 };
+                    if (descriptor != null) { pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned); oa.SecurityDescriptor = pin.AddrOfPinnedObject(); }
+                    IntPtr h;
+                    IoStatus io;
+                    // FILE_LIST_DIRECTORY | SYNCHRONIZE; FILE_CREATE (fails if it exists);
+                    // FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT
+                    int status = NtCreateFile(out h, 0x1 | SYNCHRONIZE, ref oa, out io, IntPtr.Zero, 0, SHARE_ALL, 2, 0x1 | 0x20 | 0x200000, IntPtr.Zero, 0);
+                    if (status != 0) return "cannot create " + leaf + " in " + parent + " (status 0x" + status.ToString("X8") + ")";
+                    NtClose(h);
+                    return "";
+                } finally {
+                    Marshal.FreeHGlobal(name);
+                    Marshal.FreeHGlobal(nameBuffer);
+                    if (pin.IsAllocated) pin.Free();
+                }
+            }
+        }
+
+        // Replaces a folder's DACL on its handle. Unlike SetSecurityInfo (and .NET's
+        // SetAccessControl), this passes nothing on to what is inside: a folder moved into it keeps
+        // its own permissions. "" when done.
+        public static string SetFolderSecurity(string path, byte[] descriptor) {
+            using (var h = Open(path, 0x20000 | 0x40000 | READ_ATTRIBUTES)) {   // READ_CONTROL, WRITE_DAC
+                if (h.IsInvalid) return Failed("cannot open " + path);
+                FileInfo info;
+                if (!GetFileInformationByHandle(h, out info) || (info.Attributes & ATTR_REPARSE) != 0) return "not a plain folder: " + path;
+                if (!Same(Final(h), path)) return "not where expected: " + path;
+                // DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
+                if (!SetKernelObjectSecurity(h, 0x4 | 0x80000000, descriptor)) return Failed("cannot set the permissions of " + path);
+                return "";
             }
         }
 
@@ -286,6 +372,8 @@ namespace PitCrew {
                 int rc = RegEnumKeyExW(key, i, sb, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
                 if (rc == NO_MORE) return list;
                 if (rc != 0) return null;
+                // A name with a NUL inside comes back cut short and would open another key
+                if (sb.Length != length) return null;
                 list.Add(sb.ToString());
             }
         }
@@ -336,19 +424,35 @@ namespace PitCrew {
 
         [DllImport("advapi32.dll")]
         static extern int RegGetKeySecurity(IntPtr key, uint information, byte[] descriptor, ref uint size);
+        [DllImport("advapi32.dll")]
+        static extern int RegSetKeySecurity(IntPtr key, uint information, byte[] descriptor);
         static readonly string[] TrustedWriters = {
             "S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" };
         // KEY_SET_VALUE, KEY_CREATE_SUB_KEY, KEY_CREATE_LINK, DELETE, WRITE_DAC, WRITE_OWNER,
         // GENERIC_ALL, GENERIC_WRITE
         const int WRITE_RIGHTS = 0x2 | 0x4 | 0x20 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000;
 
+        // TERMINAL SERVER USER is only in a token when Remote Desktop Session Host runs in the old
+        // relaxed-permission mode (TSUserEnabled = 1, KB 298372; multi-session editions included).
+        // Windows grants that group write access to nearly every HKLM\SOFTWARE key, so it is left
+        // out only while that mode is off; unreadable counts as on.
+        public static readonly bool TerminalServerUsersCount = ReadTerminalServerMode();
+        static bool ReadTerminalServerMode() {
+            try {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Terminal Server")) {
+                    if (k == null) return false;
+                    object v = k.GetValue("TSUserEnabled");
+                    return v != null && !(v is int && (int)v == 0);
+                }
+            } catch { return true; }
+        }
+
         // True when only SYSTEM, Administrators and TrustedInstaller can change the key: they own
-        // it, and no other allow entry that applies to the key itself grants a write right. Two
-        // entries Windows puts on nearly every HKLM\SOFTWARE key are not counted, or no key would
-        // pass: KEY_CREATE_LINK for Everyone (that right alone), and TERMINAL SERVER USER, a group
-        // only in the tokens of a Terminal Server running the old relaxed-permission mode, never
-        // on Windows 10 or 11. Anything unreadable is not trusted.
-        public static bool IsAdminOnly(byte[] descriptor) {
+        // it, and no other allow entry that applies to the key itself grants a write right.
+        // KEY_CREATE_LINK alone for Everyone is not counted (Windows puts it on nearly every key),
+        // nor TERMINAL SERVER USER when that mode is off (above). Anything unreadable is not trusted.
+        public static bool IsAdminOnly(byte[] descriptor) { return IsAdminOnly(descriptor, TerminalServerUsersCount); }
+        public static bool IsAdminOnly(byte[] descriptor, bool countTerminalServerUser) {
             if (descriptor == null || descriptor.Length == 0) return false;
             RawSecurityDescriptor sd;
             try { sd = new RawSecurityDescriptor(descriptor, 0); } catch { return false; }
@@ -361,7 +465,11 @@ namespace PitCrew {
                 var qualified = ace as QualifiedAce;
                 if (qualified != null && qualified.AceQualifier != AceQualifier.AccessAllowed) continue;
                 string sid = known.SecurityIdentifier.Value;
-                if (Array.IndexOf(TrustedWriters, sid) >= 0 || sid == "S-1-5-13") continue;
+                if (Array.IndexOf(TrustedWriters, sid) >= 0 || (sid == "S-1-5-13" && !countTerminalServerUser)) continue;
+                // CREATOR OWNER and CREATOR GROUP are placeholders, in no token: they only mean
+                // something once copied onto a new subkey as its creator. OWNER RIGHTS goes to the
+                // owner, already checked above. (HKLM\SOFTWARE itself carries a CREATOR OWNER entry.)
+                if (sid == "S-1-3-0" || sid == "S-1-3-1" || sid == "S-1-3-4") continue;
                 int rights = known.AccessMask & WRITE_RIGHTS;
                 if (sid == "S-1-1-0") rights &= ~0x20;
                 if (rights != 0) return false;
@@ -398,7 +506,8 @@ namespace PitCrew {
 
         // --- Saving and putting back, without reg.exe ------------------------------------------
         // reg.exe import writes by path and follows any link it meets. Here the tree is read and
-        // written only through handles of keys opened or created one part at a time, never a link.
+        // written only through handles of keys opened or created one part at a time, never a link,
+        // and each key gets back its own owner and permissions before anything is written into it.
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
         static extern int RegQueryInfoKeyW(IntPtr key, IntPtr cls, IntPtr clsLength, IntPtr reserved, out uint subKeys, out uint maxSubKey,
@@ -409,55 +518,96 @@ namespace PitCrew {
         static extern int RegSetValueExW(IntPtr key, string name, int reserved, uint type, byte[] data, uint size);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
         static extern int RegCreateKeyExW(IntPtr key, string sub, int reserved, string cls, uint options, uint sam, IntPtr security, out IntPtr result, out uint disposition);
-        const uint KEY_WRITE = 0x20006, CREATED_NEW = 1, REG_LINK = 6;
-        const string HEADER = "PitCrew registry 1";
+        [DllImport("ntdll.dll")]
+        static extern int NtQueryKey(IntPtr key, int infoClass, byte[] info, int length, out int resultLength);
+        const uint KEY_WRITE = 0x20006, WRITE_DAC = 0x40000, WRITE_OWNER = 0x80000, CREATED_NEW = 1, REG_LINK = 6;
+        const int MAX_VALUE = 64 * 1024 * 1024, INVALID_PARAMETER = 87;
+        const string HEADER_V1 = "PitCrew registry 1", HEADER_V2 = "PitCrew registry 2";
 
         static bool NameUsable(string name) {
-            return !string.IsNullOrEmpty(name) && name.Length <= 255 && name.IndexOf('\\') < 0;
+            return !string.IsNullOrEmpty(name) && name.Length <= 255 && name.IndexOf('\\') < 0 && Faithful(name);
         }
 
-        // Opens the child, or creates it when missing, never a link. A key that appears between the
-        // two steps is looked at again, without following it.
-        static IntPtr CreatePlain(IntPtr parent, string name, uint sam) {
-            for (int attempt = 0; attempt < 3; attempt++) {
-                IntPtr h;
-                int rc = RegOpenKeyExW(parent, name, OPEN_LINK, sam, out h);
-                if (rc == 0) {
-                    if (IsLink(h)) { RegCloseKey(h); return IntPtr.Zero; }
-                    return h;
+        // A name the file keeps exactly: no NUL inside and no half of a surrogate pair (UTF-8 would
+        // turn those into something else, and the key would come back under another name)
+        static bool Faithful(string s) {
+            for (int i = 0; i < s.Length; i++) {
+                char c = s[i];
+                if (c == '\0' || char.IsLowSurrogate(c)) return false;
+                if (char.IsHighSurrogate(c)) {
+                    if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return false;
+                    i++;
                 }
-                if (rc != NOT_FOUND) return IntPtr.Zero;
-                uint disposition;
-                if (RegCreateKeyExW(parent, name, 0, null, 0, sam, IntPtr.Zero, out h, out disposition) != 0) return IntPtr.Zero;
-                if (disposition == CREATED_NEW) return h;
-                RegCloseKey(h);
             }
-            return IntPtr.Zero;
+            return true;
+        }
+
+        // The kernel's name of an open key (\REGISTRY\MACHINE\SOFTWARE\...), or null
+        static string KeyName(IntPtr key) {
+            var buffer = new byte[1024];
+            int length;
+            int status = NtQueryKey(key, 3, buffer, buffer.Length, out length);   // KeyNameInformation
+            if (status != 0 && length > buffer.Length) {
+                buffer = new byte[length];
+                status = NtQueryKey(key, 3, buffer, buffer.Length, out length);
+            }
+            if (status != 0) return null;
+            int nameLength = BitConverter.ToInt32(buffer, 0);
+            if (nameLength < 0 || nameLength > buffer.Length - 4) return null;
+            return Encoding.Unicode.GetString(buffer, 4, nameLength);
+        }
+        static string HiveName(string hive) {
+            if (hive == "HKLM") return @"\REGISTRY\MACHINE";
+            if (hive == "HKCU") return @"\REGISTRY\USER\" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+            return null;
+        }
+
+        // Opens the child, or creates it when missing, never through a link: REG_OPTION_OPEN_LINK
+        // goes to the create call too, and the key that comes back is refused when it is a link or
+        // its real name is not exactly parentName\name. A link planted between two calls can't
+        // redirect anything written into the key.
+        static IntPtr CreatePlain(IntPtr parent, string parentName, string name, uint sam) {
+            IntPtr h;
+            uint disposition;
+            int rc = RegCreateKeyExW(parent, name, 0, null, OPEN_LINK, sam, IntPtr.Zero, out h, out disposition);
+            // Without OPEN_LINK where the option is refused: the name check below still holds
+            if (rc == INVALID_PARAMETER) rc = RegCreateKeyExW(parent, name, 0, null, 0, sam, IntPtr.Zero, out h, out disposition);
+            if (rc != 0) return IntPtr.Zero;
+            if (IsLink(h) || !string.Equals(KeyName(h), parentName + "\\" + name, StringComparison.OrdinalIgnoreCase)) { RegCloseKey(h); return IntPtr.Zero; }
+            return h;
         }
 
         static string WriteKey(BinaryWriter w, IntPtr key, int depth) {
             if (depth > MAX_DEPTH) return "too deep";
+            byte[] descriptor = Security(key);
+            if (descriptor == null) return "cannot read the key's permissions";
             uint subKeys, maxSubKey, maxClass, values, maxName, maxData;
             if (RegQueryInfoKeyW(key, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out subKeys, out maxSubKey, out maxClass, out values, out maxName, out maxData, IntPtr.Zero, IntPtr.Zero) != 0) return "cannot read the key";
+            if (maxData > MAX_VALUE) return "a value is too large to keep";
             var names = new List<string>(); var types = new List<uint>(); var datas = new List<byte[]>();
+            var data = new byte[Math.Max(1, maxData)];
             for (uint i = 0; i < values; i++) {
                 var sb = new StringBuilder((int)maxName + 2);
-                uint nameLength = maxName + 2, dataLength = maxData;
-                var data = new byte[Math.Max(1, maxData)];
+                uint nameLength = maxName + 2, dataLength = (uint)data.Length;
                 uint type;
                 int rc = RegEnumValueW(key, i, sb, ref nameLength, IntPtr.Zero, out type, data, ref dataLength);
                 if (rc == NO_MORE) break;
                 if (rc != 0) return "the key changed while it was saved";
+                string name = sb.ToString();
+                if (name.Length != nameLength || !Faithful(name)) return "a value name can't be kept exactly";
                 var exact = new byte[dataLength];
                 Array.Copy(data, exact, dataLength);
-                names.Add(sb.ToString()); types.Add(type); datas.Add(exact);
+                names.Add(name); types.Add(type); datas.Add(exact);
             }
-            w.Write(names.Count);
-            for (int i = 0; i < names.Count; i++) { w.Write(names[i]); w.Write(types[i]); w.Write(datas[i].Length); w.Write(datas[i]); }
             var children = Children(key);
             if (children == null) return "cannot list the subkeys";
+            w.Write(descriptor.Length);
+            w.Write(descriptor);
+            w.Write(names.Count);
+            for (int i = 0; i < names.Count; i++) { w.Write(names[i]); w.Write(types[i]); w.Write(datas[i].Length); w.Write(datas[i]); }
             w.Write(children.Count);
             foreach (string child in children) {
+                if (!NameUsable(child)) return "a key name can't be kept exactly";
                 IntPtr sub;
                 if (RegOpenKeyExW(key, child, OPEN_LINK, KEY_READ | VIEW64, out sub) != 0) return "cannot open " + child;
                 try {
@@ -470,15 +620,40 @@ namespace PitCrew {
             return "";
         }
 
-        static string ReadKey(BinaryReader r, IntPtr key, int depth) {
+        // The saved owner (when Windows lets an administrator set it; TrustedInstaller needs more,
+        // and the key then keeps the owner it got) and the saved DACL, then a check that a key only
+        // administrators could change is that way again
+        static string ApplySecurity(IntPtr key, byte[] saved) {
+            RawSecurityDescriptor want;
+            try { want = new RawSecurityDescriptor(saved, 0); } catch { return "damaged file"; }
+            byte[] now = Security(key);
+            RawSecurityDescriptor have = null;
+            try { if (now != null) have = new RawSecurityDescriptor(now, 0); } catch { }
+            if (want.Owner != null && (have == null || have.Owner == null || have.Owner != want.Owner)) RegSetKeySecurity(key, 0x1, saved);
+            // DACL, protected from inheritance or not as it was
+            uint protection = (want.ControlFlags & ControlFlags.DiscretionaryAclProtected) != 0 ? 0x80000000u : 0x20000000u;
+            if (RegSetKeySecurity(key, 0x4 | protection, saved) != 0) return "cannot put back the key's permissions";
+            if (IsAdminOnly(saved) && !IsAdminOnly(Security(key))) return "the key's permissions did not come back";
+            return "";
+        }
+
+        static string ReadKey(BinaryReader r, IntPtr key, string keyName, int version, int depth) {
             if (depth > MAX_DEPTH) return "too deep";
+            if (version >= 2) {
+                int length = r.ReadInt32();
+                if (length <= 0 || length > 65536) return "damaged file";
+                byte[] descriptor = r.ReadBytes(length);
+                if (descriptor.Length != length) return "damaged file";
+                string error = ApplySecurity(key, descriptor);
+                if (error.Length > 0) return error;
+            }
             int values = r.ReadInt32();
             if (values < 0 || values > 1000000) return "damaged file";
             for (int i = 0; i < values; i++) {
                 string name = r.ReadString();
                 uint type = r.ReadUInt32();
                 int length = r.ReadInt32();
-                if (length < 0 || length > 64 * 1024 * 1024 || type == REG_LINK) return "damaged file";
+                if (length < 0 || length > MAX_VALUE || type == REG_LINK) return "damaged file";
                 byte[] data = r.ReadBytes(length);
                 if (data.Length != length) return "damaged file";
                 if (RegSetValueExW(key, name, 0, type, data, (uint)length) != 0) return "cannot write a value";
@@ -488,17 +663,17 @@ namespace PitCrew {
             for (int i = 0; i < children; i++) {
                 string name = r.ReadString();
                 if (!NameUsable(name)) return "damaged file";
-                IntPtr sub = CreatePlain(key, name, KEY_READ | KEY_WRITE | VIEW64);
+                IntPtr sub = CreatePlain(key, keyName, name, KEY_READ | KEY_WRITE | WRITE_DAC | WRITE_OWNER | VIEW64);
                 if (sub == IntPtr.Zero) return "a link or an unusable key: " + name;
                 try {
-                    string error = ReadKey(r, sub, depth + 1);
+                    string error = ReadKey(r, sub, keyName + "\\" + name, version, depth + 1);
                     if (error.Length > 0) return error;
                 } finally { RegCloseKey(sub); }
             }
             return "";
         }
 
-        // Saves the key, its values and every key below it to a new file. "" when saved.
+        // Saves the key, its permissions, its values and every key below it to a new file. "" when saved.
         public static string Save(string hive, string path, string file) {
             int status;
             IntPtr key = OpenPlain(hive, path, 0, out status);
@@ -506,35 +681,181 @@ namespace PitCrew {
             try {
                 using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write))
                 using (var w = new BinaryWriter(stream, Encoding.UTF8)) {
-                    w.Write(HEADER);
+                    w.Write(HEADER_V2);
                     return WriteKey(w, key, 0);
                 }
             } finally { RegCloseKey(key); }
         }
 
-        // Writes a saved tree back to hive\path: every key on the way and below is opened or created
-        // one part at a time and refused if it is a link; existing keys are reused, values overwritten.
-        // "" when done.
-        public static string Restore(string hive, string path, string file) {
+        // For a key put back under HKLM: the nearest key above it that already exists must be one
+        // only administrators can change, or a user could have prepared what it lands in
+        static string CheckAncestor(string hive, string[] parts) {
             IntPtr current = Hive(hive);
-            if (current == IntPtr.Zero || string.IsNullOrEmpty(path)) return "unknown key";
+            bool owned = false;
+            try {
+                for (int i = 0; i < parts.Length - 1; i++) {
+                    IntPtr next;
+                    int rc = RegOpenKeyExW(current, parts[i], OPEN_LINK, KEY_READ | VIEW64, out next);
+                    if (rc == NOT_FOUND) break;
+                    if (rc != 0) return "cannot open " + parts[i];
+                    if (IsLink(next)) { RegCloseKey(next); return "a key on the way is a link: " + parts[i]; }
+                    if (owned) RegCloseKey(current);
+                    current = next;
+                    owned = true;
+                }
+                if (!owned) return "";
+                return IsAdminOnly(Security(current)) ? "" : "the key it goes back into can be changed by users";
+            } finally { if (owned) RegCloseKey(current); }
+        }
+
+        // Writes a saved tree back to hive\path: every key on the way and below is opened or created
+        // one part at a time and refused if it is a link or not where named; existing keys are
+        // reused, values overwritten. Reads files of both versions (1: no permissions kept).
+        // requireAdminAncestor: see CheckAncestor. "" when done.
+        public static string Restore(string hive, string path, string file, bool requireAdminAncestor) {
+            IntPtr root = Hive(hive);
+            string rootName = HiveName(hive);
+            if (root == IntPtr.Zero || rootName == null || string.IsNullOrEmpty(path)) return "unknown key";
+            string[] parts = path.Split('\\');
+            foreach (string part in parts) if (!NameUsable(part)) return "unusable key name";
+            if (requireAdminAncestor) {
+                string error = CheckAncestor(hive, parts);
+                if (error.Length > 0) return error;
+            }
             using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read))
             using (var r = new BinaryReader(stream, Encoding.UTF8)) {
-                try { if (r.ReadString() != HEADER) return "not a PitCrew registry file"; } catch (Exception) { return "damaged file"; }
+                int version;
+                try {
+                    string header = r.ReadString();
+                    if (header == HEADER_V2) version = 2; else if (header == HEADER_V1) version = 1; else return "not a PitCrew registry file";
+                } catch (Exception) { return "damaged file"; }
+                IntPtr current = root;
+                string currentName = rootName;
                 bool owned = false;
                 try {
-                    foreach (string part in path.Split('\\')) {
-                        if (!NameUsable(part)) return "unusable key name";
-                        IntPtr next = CreatePlain(current, part, KEY_READ | KEY_WRITE | VIEW64);
+                    for (int i = 0; i < parts.Length; i++) {
+                        uint sam = KEY_READ | KEY_WRITE | VIEW64 | (i == parts.Length - 1 ? WRITE_DAC | WRITE_OWNER : 0);
+                        IntPtr next = CreatePlain(current, currentName, parts[i], sam);
                         if (owned) RegCloseKey(current);
                         owned = false;
-                        if (next == IntPtr.Zero) return "a key on the way is a link or cannot be opened: " + part;
+                        if (next == IntPtr.Zero) return "a key on the way is a link or cannot be opened: " + parts[i];
                         current = next;
+                        currentName = currentName + "\\" + parts[i];
                         owned = true;
                     }
-                    try { return ReadKey(r, current, 0); } catch (EndOfStreamException) { return "damaged file"; }
+                    try { return ReadKey(r, current, currentName, version, 0); } catch (EndOfStreamException) { return "damaged file"; }
                 } finally { if (owned) RegCloseKey(current); }
             }
+        }
+    }
+
+    // Command lines Windows may still run on its own, read in bulk (read only) so that no folder
+    // one of them uses is offered as a leftover. Too many keys and files for PowerShell to be quick.
+    public static class ProgramClaims {
+        static readonly System.Text.RegularExpressions.Regex Field = new System.Text.RegularExpressions.Regex(
+            @"<(Command|Arguments|WorkingDirectory)>([^<]*)</\1>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        // Command, Arguments and WorkingDirectory of every scheduled task file under folder (the
+        // folder walk never enters a link). A command is one path even with spaces, so it comes
+        // back quoted.
+        public static List<string> TaskCommands(string folder) {
+            var list = new List<string>();
+            foreach (var e in SafeMove.Walk(folder)) {
+                if (e.IsDirectory || e.IsLink || e.Size > 1024 * 1024) continue;
+                string text;
+                try { text = File.ReadAllText(e.Path); } catch { continue; }
+                foreach (System.Text.RegularExpressions.Match m in Field.Matches(text)) {
+                    string value = System.Net.WebUtility.HtmlDecode(m.Groups[2].Value).Trim();
+                    if (value.Length == 0) continue;
+                    bool command = string.Equals(m.Groups[1].Value, "Command", StringComparison.OrdinalIgnoreCase);
+                    list.Add(command && value.IndexOf('"') < 0 ? "\"" + value + "\"" : value);
+                }
+            }
+            return list;
+        }
+
+        static readonly System.Text.RegularExpressions.Regex Quoted = new System.Text.RegularExpressions.Regex("\"([^\"]+)\"");
+        static readonly System.Text.RegularExpressions.Regex Leading = new System.Text.RegularExpressions.Regex(
+            @"^([A-Za-z]:\\.*?\.(exe|dll|sys|cmd|bat|ps1))(\s|""|,|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        static readonly System.Text.RegularExpressions.Regex Token = new System.Text.RegularExpressions.Regex(@"(?:^|[\s=,;])([A-Za-z]:\\[^\s"",;|<>]+)");
+        static readonly System.Text.RegularExpressions.Regex Variable = new System.Text.RegularExpressions.Regex("%([^%]*)%");
+
+        // %name% replaced from the known-folder map (lower-case keys); null when any other is left
+        static string Expand(string text, System.Collections.IDictionary map) {
+            bool bad = false;
+            string result = Variable.Replace(text, m => {
+                var value = map[m.Groups[1].Value.ToLowerInvariant()] as string;
+                if (string.IsNullOrEmpty(value)) { bad = true; return ""; }
+                return value;
+            });
+            return bad || result.IndexOf('%') >= 0 ? null : result;
+        }
+
+        // Same rules as ConvertTo-PcLocalPath: a full local path, normalized, or null
+        static string LocalPath(string raw, System.Collections.IDictionary map) {
+            string text = raw.Trim();
+            if (text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"') text = text.Substring(1, text.Length - 2).Trim();
+            text = Expand(text, map);
+            if (text == null || text.Length < 3 || text[1] != ':' || text[2] != '\\') return null;
+            char drive = char.ToUpperInvariant(text[0]);
+            if (drive < 'A' || drive > 'Z' || text.IndexOf(':', 2) >= 0 || text.IndexOfAny(new char[] { '/', '"', '*', '?', '<', '>', '|' }) >= 0) return null;
+            foreach (char c in text) if (c < ' ') return null;
+            string full;
+            try { full = Path.GetFullPath(text); } catch { return null; }
+            return full.Length > 3 ? full.TrimEnd('\\') : full;
+        }
+
+        // The folders the command lines name, quoted or not, whether they exist or not, each once:
+        // the program at the start (spaces and all, up to its extension) and any other full path
+        // in the arguments. A path with an extension counts as a file in its folder. Driver and
+        // service paths (\??\C:\..., \SystemRoot\..., system32\...) are read too.
+        public static List<string> Folders(IEnumerable<string> texts, System.Collections.IDictionary knownFolders) {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in texts) {
+                if (string.IsNullOrEmpty(raw) || !done.Add(raw)) continue;
+                string text = raw.Trim();
+                if (text.StartsWith(@"\??\")) text = text.Substring(4);
+                if (text.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase)) text = @"%SystemRoot%\" + text.Substring(12);
+                if (text.StartsWith(@"system32\", StringComparison.OrdinalIgnoreCase) || text.StartsWith(@"syswow64\", StringComparison.OrdinalIgnoreCase)) text = @"%SystemRoot%\" + text;
+                string expanded = Expand(text, knownFolders);
+                if (expanded != null) text = expanded;
+                var paths = new List<string>();
+                foreach (System.Text.RegularExpressions.Match m in Quoted.Matches(text)) paths.Add(m.Groups[1].Value);
+                var lead = Leading.Match(text);
+                if (lead.Success) paths.Add(lead.Groups[1].Value);
+                foreach (System.Text.RegularExpressions.Match m in Token.Matches(text)) paths.Add(m.Groups[1].Value);
+                foreach (string p in paths) {
+                    string local = LocalPath(p, knownFolders);
+                    if (local == null) continue;
+                    string folder = Path.HasExtension(local) ? Path.GetDirectoryName(local) : local;
+                    if (!string.IsNullOrEmpty(folder) && seen.Add(folder)) result.Add(folder);
+                }
+            }
+            return result;
+        }
+
+        // The default value of LocalServer32 and InprocServer32 under every CLSID in hive\path
+        public static List<string> ComServers(string hive, string path) {
+            var list = new List<string>();
+            var root = hive == "HKLM" ? Microsoft.Win32.RegistryHive.LocalMachine : Microsoft.Win32.RegistryHive.CurrentUser;
+            using (var baseKey = Microsoft.Win32.RegistryKey.OpenBaseKey(root, Microsoft.Win32.RegistryView.Registry64))
+            using (var clsid = baseKey.OpenSubKey(path)) {
+                if (clsid == null) return list;
+                foreach (string name in clsid.GetSubKeyNames()) {
+                    foreach (string server in new[] { "LocalServer32", "InprocServer32" }) {
+                        try {
+                            using (var k = clsid.OpenSubKey(name + "\\" + server)) {
+                                if (k == null) continue;
+                                var v = k.GetValue("", null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                                if (!string.IsNullOrEmpty(v)) list.Add(v);
+                            }
+                        } catch { }
+                    }
+                }
+            }
+            return list;
         }
     }
 }
@@ -559,12 +880,11 @@ function Test-PcPathPresent([string]$Path) {
     try { [void][IO.File]::GetAttributes($Path); return $true } catch { return $false }
 }
 
-function Expand-PcKnownFolders([string]$Text) {
-    # %ProgramFiles% and the like, from the known-folder API (an elevated PitCrew inherits the
-    # user's environment, which any of the user's programs can change). Any other %name% means the
-    # text can't be read safely: $null.
+function Get-PcKnownFolderMap {
+    # The %names% PitCrew expands, from the known-folder API (an elevated PitCrew inherits the
+    # user's environment, which any of the user's programs can change); keys in lower case
     $windows = [Environment]::GetFolderPath('Windows')
-    $map = @{
+    @{
         'programfiles'            = [Environment]::GetFolderPath('ProgramFiles')
         'programfiles(x86)'       = [Environment]::GetFolderPath('ProgramFilesX86')
         'commonprogramfiles'      = [Environment]::GetFolderPath('CommonProgramFiles')
@@ -575,6 +895,12 @@ function Expand-PcKnownFolders([string]$Text) {
         'windir'                  = $windows
         'systemdrive'             = [IO.Path]::GetPathRoot($windows).TrimEnd('\')
     }
+}
+
+function Expand-PcKnownFolders([string]$Text) {
+    # %ProgramFiles% and the like, from the known-folder API. Any other %name% means the text
+    # can't be read safely: $null.
+    $map = Get-PcKnownFolderMap
     $state = @{ Bad = $false }
     $out = [regex]::Replace($Text, '%([^%]*)%', {
         param($m)
@@ -695,7 +1021,7 @@ function ConvertFrom-PcUninstallString {
     return [pscustomobject]@{ FilePath = $file; Arguments = $rest.Trim() }
 }
 
-function Test-PcUninstallerTrusted([string]$Path, [hashtable]$Cache) {
+function Test-PcUninstallerTrusted([string]$Path, [hashtable]$Cache, [switch]$WithSiblings) {
     # Only administrators may be able to change the program (or folder) or any folder on its way.
     # The known system folders (Windows, Program Files, ProgramData) are the anchors: they belong to
     # TrustedInstaller or let users create new subfolders, which Test-PcPathTrusted rightly
@@ -716,7 +1042,38 @@ function Test-PcUninstallerTrusted([string]$Path, [hashtable]$Cache) {
         if (-not $Cache[$key]) { return $false }
         $probe = Split-Path $probe -Parent
     }
+    if ($WithSiblings -and (Test-PcPathPresent $Path)) {
+        # Every file beside the uninstaller too: Inno Setup runs the commands in unins000.dat, and
+        # DLLs load from the program's own folder
+        $folder = Split-Path $Path -Parent
+        $key = 'files|' + $folder.ToLowerInvariant()
+        if (-not $Cache.ContainsKey($key)) {
+            $Cache[$key] = -not @(Get-ChildItem -LiteralPath $folder -Force -File -ErrorAction SilentlyContinue |
+                Where-Object { -not (Test-PcPathTrusted $_.FullName) } | Select-Object -First 1).Count
+        }
+        if (-not $Cache[$key]) { return $false }
+    }
     return $true
+}
+
+function ConvertTo-PcPackedGuid([string]$Guid) {
+    # Windows Installer files products under a "packed" code: each of the first three groups
+    # reversed, then each byte of the rest with its two digits swapped
+    $hex = ($Guid.Trim().Trim('{', '}') -replace '-', '').ToUpperInvariant()
+    if ($hex -notmatch '^[0-9A-F]{32}$') { return $null }
+    $out = (-join $hex.Substring(0, 8)[7..0]) + (-join $hex.Substring(8, 4)[3..0]) + (-join $hex.Substring(12, 4)[3..0])
+    for ($i = 16; $i -lt 32; $i += 2) { $out += $hex.Substring($i + 1, 1) + $hex.Substring($i, 1) }
+    return $out
+}
+
+function Get-PcMsiInstallLocation([string]$ProductCode) {
+    # Replaced in the tests. Where Windows Installer says a per-machine product lives, for the
+    # entries that leave InstallLocation empty (common for MSI)
+    $packed = ConvertTo-PcPackedGuid $ProductCode
+    if (-not $packed) { return '' }
+    $props = Get-Item -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\$packed\InstallProperties" -ErrorAction SilentlyContinue
+    if (-not $props) { return '' }
+    return ([string](Get-PcKeyValue $props 'InstallLocation')).Trim()
 }
 
 # --- Inventory ----------------------------------------------------------------------------------
@@ -750,7 +1107,7 @@ function Get-PcLaunchDecision([string]$Scope, [string]$UninstallString, [string]
         elseif (-not $command) { 'unparsed' }
         elseif (-not $KeyTrusted -or -not $locationOk) { 'untrusted' }
         # msiexec comes from System32 by the known-folder API, never from the registry
-        elseif ((Test-PcPathSame $command.FilePath (Get-PcMsiexecPath)) -or (Test-PcUninstallerTrusted $command.FilePath $Cache)) { $launch = 'elevated'; '' }
+        elseif ((Test-PcPathSame $command.FilePath (Get-PcMsiexecPath)) -or (Test-PcUninstallerTrusted $command.FilePath $Cache -WithSiblings)) { $launch = 'elevated'; '' }
         else { 'untrusted' }
     [pscustomobject]@{ Launch = $launch; LaunchWhy = $why; Command = $command }
 }
@@ -776,7 +1133,13 @@ function ConvertTo-PcProgram($Key, $Root, [hashtable]$Cache) {
     $location = ([string](Get-PcKeyValue $Key 'InstallLocation')).Trim()
     # The entry's own permissions only matter for one PitCrew might run
     $keyTrusted = if ($Root.Scope -eq 'machine') { [bool](Test-PcRegistryKeyTrusted $Key) } else { $false }
-    $decision = Get-PcLaunchDecision $Root.Scope $uninstall $keyName $Cache $keyTrusted $location
+    # No InstallLocation (common for MSI): where Windows Installer says the product is
+    $judged = $location
+    if (-not $location -and $Root.Scope -eq 'machine') {
+        $code = if ($keyName -match '^\{[^{}]+\}$') { $keyName } elseif ($uninstall -match 'msiexec.*?(\{[0-9A-Fa-f-]{36}\})') { $Matches[1] } else { '' }
+        if ($code) { $judged = Get-PcMsiInstallLocation $code }
+    }
+    $decision = Get-PcLaunchDecision $Root.Scope $uninstall $keyName $Cache $keyTrusted $judged
     $isMsi =[string](Get-PcKeyValue $Key 'WindowsInstaller') -eq '1' -or
         ($decision.Command -and (Test-PcPathSame $decision.Command.FilePath (Get-PcMsiexecPath)))
     $productCode = $null
@@ -869,31 +1232,47 @@ function Start-PcPause([int]$Milliseconds) { Start-Sleep -Milliseconds $Millisec
 
 function New-PcUninstallerStartInfo($Command, [string]$TempDir) {
     # CreateProcess with the program named on its own: no shell reads the command line. The
-    # environment is PitCrew's own (the user's) with what an elevated program must not take from a
-    # place the user controls replaced: NSIS, Inno and InstallShield copy themselves to %TEMP% and
-    # run the copy as administrator, where a planted version.dll would load beside it; PATH and the
-    # folder variables are rebuilt from the known-folder API, and .NET profiler and startup-hook
-    # variables (which load a DLL into any .NET program) are dropped.
+    # environment is built from nothing, only from places a user can't change: an elevated
+    # uninstaller must not load what a variable points at (a profiler DLL, Java agent options,
+    # PowerShell modules, OpenSSL or Qt plugins...). NSIS, Inno and InstallShield copy themselves to
+    # %TEMP% and run the copy as administrator, so TEMP is a folder only administrators can write to.
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $Command.FilePath
     $info.Arguments = [string]$Command.Arguments
     $info.UseShellExecute = $false
     $info.WorkingDirectory = Split-Path $Command.FilePath -Parent
     $vars = $info.EnvironmentVariables
-    foreach ($name in @($vars.Keys)) { if ($name -like 'COR_*' -or $name -like 'COMPlus_*' -or $name -like 'DOTNET_*') { $vars.Remove($name) } }
+    $vars.Clear()
+    foreach ($pair in (Get-PcUninstallerEnvironment $TempDir).GetEnumerator()) { if ($pair.Value) { $vars[$pair.Key] = [string]$pair.Value } }
+    return $info
+}
+
+function Get-PcUninstallerEnvironment([string]$TempDir) {
+    # Known folders, the account's own names (not the variables), and the processor facts from the
+    # machine environment (HKLM, only administrators can change it)
     $windows = [Environment]::GetFolderPath('Windows')
     $system = [Environment]::GetFolderPath('System')
+    $machine = Get-Item -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue
     $set = [ordered]@{
-        TEMP = $TempDir; TMP = $TempDir
+        SystemRoot = $windows; windir = $windows; SystemDrive = [IO.Path]::GetPathRoot($windows).TrimEnd('\')
+        ComSpec = Join-Path $system 'cmd.exe'; OS = 'Windows_NT'
         PATH = @($system, $windows, (Join-Path $system 'Wbem'), (Join-Path $system 'WindowsPowerShell\v1.0')) -join ';'
-        windir = $windows; SystemRoot = $windows
+        PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC'
+        TEMP = $TempDir; TMP = $TempDir
         ProgramFiles = [Environment]::GetFolderPath('ProgramFiles'); 'ProgramFiles(x86)' = [Environment]::GetFolderPath('ProgramFilesX86')
         CommonProgramFiles = [Environment]::GetFolderPath('CommonProgramFiles'); 'CommonProgramFiles(x86)' = [Environment]::GetFolderPath('CommonProgramFilesX86')
         ProgramData = [Environment]::GetFolderPath('CommonApplicationData'); ALLUSERSPROFILE = [Environment]::GetFolderPath('CommonApplicationData')
+        PUBLIC = [PitCrew.SafeMove]::KnownFolder('DFDF76A2-C82A-4D63-906A-5644AC457385')
+        USERPROFILE = [Environment]::GetFolderPath('UserProfile'); APPDATA = [Environment]::GetFolderPath('ApplicationData')
+        LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+        COMPUTERNAME = [Environment]::MachineName; USERNAME = [Environment]::UserName; USERDOMAIN = [Environment]::UserDomainName
+        NUMBER_OF_PROCESSORS = [string][Environment]::ProcessorCount
     }
     if ([Environment]::Is64BitProcess) { $set['ProgramW6432'] = $set['ProgramFiles']; $set['CommonProgramW6432'] = $set['CommonProgramFiles'] }
-    foreach ($name in $set.Keys) { if ($set[$name]) { $vars[$name] = $set[$name] } }
-    return $info
+    if ($machine) {
+        foreach ($name in 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION') { $set[$name] = [string](Get-PcKeyValue $machine $name) }
+    }
+    return $set
 }
 
 function Start-PcUninstaller($Command, [string]$TempDir) {
@@ -993,7 +1372,8 @@ function Invoke-PcUninstall {
         if ($tempDir) { try { [void](Remove-PcSafeTree $tempDir $tempRootFinal) } catch { } }
         return $result
     }
-    Write-PcLog "Uninstall of $($fresh.Name) started: $($fresh.Command.FilePath) $($fresh.Command.Arguments)"
+    # The program only: arguments can hold anything, and the log can be read by every user
+    Write-PcLog "Uninstall of $($fresh.Name) started: $($fresh.Command.FilePath)"
     $deadline = (Get-PcNow).AddMinutes($TimeoutMinutes)
     # Not the WindowsInstaller flag: a bootstrapper can set it and still hand over to a copy of itself
     $viaMsiexec = Test-PcPathSame $fresh.Command.FilePath (Get-PcMsiexecPath)
@@ -1125,18 +1505,12 @@ function ConvertTo-PcRegistryParts([string]$Key) {
     [pscustomobject]@{ Hive = $hive; Sub = $sub; Native = "$hive\$sub"; Long = "$long\$sub" }
 }
 
-function Get-PcCommandFolders([string]$Text) {
-    # Folders a command line names, quoted or not, whether they exist or not: only to know what a
-    # program still uses, never to run anything. A path with an extension counts as a file.
-    if (-not $Text) { return }
-    $paths = @([regex]::Matches($Text, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-    $m = [regex]::Match($Text.Trim(), '^([A-Za-z]:\\.*?\.(exe|dll|sys))(\s|"|,|$)', 'IgnoreCase')
-    if ($m.Success) { $paths += $m.Groups[1].Value }
-    foreach ($p in $paths) {
-        $local = ConvertTo-PcLocalPath $p
-        if (-not $local) { continue }
-        if ([IO.Path]::HasExtension($local)) { Split-Path $local -Parent } else { $local }
-    }
+function Get-PcCommandFolders([string[]]$Text) {
+    # Folders command lines name, quoted or not, whether they exist or not: only to know what
+    # something still uses, never to run anything (rules in ProgramClaims.Folders)
+    $texts = @($Text | Where-Object { $_ })
+    if ($texts.Count -eq 0) { return }
+    [PitCrew.ProgramClaims]::Folders([string[]]$texts, (Get-PcKnownFolderMap))
 }
 
 function Get-PcUninstallClaims {
@@ -1153,23 +1527,41 @@ function Get-PcUninstallClaims {
     }
 }
 
-function Get-PcSystemClaims {
-    # Replaced in the tests. Folders Windows Installer products and services still use (read only).
-    # Scheduled tasks are not read: listing their actions takes seconds.
+$script:PcRunKeys = @(
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce'
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce'
+)
+
+function Get-PcSystemCommands {
+    # Replaced in the tests. Everything Windows itself may start from a folder (read only): the
+    # services and the DLLs shared svchosts load, scheduled tasks (their files under
+    # System32\Tasks, only administrators can read them), Run and RunOnce for all users, and COM
+    # servers in both registry views. Windows Installer products give their folders as they are.
     foreach ($user in @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData' -ErrorAction SilentlyContinue)) {
         foreach ($product in @(Get-ChildItem -LiteralPath "$($user.PSPath)\Products" -ErrorAction SilentlyContinue)) {
             $props = Get-Item -LiteralPath "$($product.PSPath)\InstallProperties" -ErrorAction SilentlyContinue
-            if ($props) { ConvertTo-PcLocalPath ([string](Get-PcKeyValue $props 'InstallLocation')) }
+            if ($props) { $location = [string](Get-PcKeyValue $props 'InstallLocation'); if ($location) { '"' + $location.Trim().Trim('"') + '"' } }
         }
     }
     foreach ($service in @(Get-ChildItem -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue)) {
-        $image = ([string](Get-PcKeyValue $service 'ImagePath')).Trim()
-        if (-not $image) { continue }
-        # Driver paths come as \??\C:\..., \SystemRoot\... or system32\...
-        $image = $image -replace '^\\\?\?\\', '' -replace '^\\SystemRoot\\', '%SystemRoot%\'
-        if ($image -match '^(system32|syswow64)\\') { $image = "%SystemRoot%\$image" }
-        Get-PcCommandFolders $image
+        [string](Get-PcKeyValue $service 'ImagePath')
+        $parameters = $null
+        try { $parameters = $service.OpenSubKey('Parameters') } catch { }
+        if ($parameters) { try { [string](Get-PcKeyValue $parameters 'ServiceDll') } finally { $parameters.Close() } }
     }
+    foreach ($path in $script:PcRunKeys) {
+        $key = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        if ($key) { foreach ($name in @($key.GetValueNames())) { [string](Get-PcKeyValue $key $name) } }
+    }
+    foreach ($path in 'SOFTWARE\Classes\CLSID', 'SOFTWARE\WOW6432Node\Classes\CLSID') { [PitCrew.ProgramClaims]::ComServers('HKLM', $path) }
+    [PitCrew.ProgramClaims]::TaskCommands((Join-Path ([Environment]::GetFolderPath('System')) 'Tasks'))
+}
+
+function Get-PcSystemClaims {
+    # Replaced in the tests. The folders those command lines use.
+    Get-PcCommandFolders ([string[]]@(Get-PcSystemCommands))
 }
 
 function Get-PcLeftoverContext {
@@ -1435,8 +1827,11 @@ function Find-PcLeftovers {
         } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
     }
 
+    # The empty folders PitCrew left where it moved something (New-PcTombstone) are not leftovers
+    $tombstones = @(try { @(Read-PcQuarantineEntries) | Where-Object Tombstone | ForEach-Object OriginalPath } catch { })
     # The safety checks, on every candidate
     $kept = @(foreach ($c in $found.Values) {
+        if (@($tombstones | Where-Object { Test-PcPathSame $_ $c.Path }).Count) { continue }
         if ($publisherTaken -and ($pubs -contains (Split-Path $c.Path -Leaf))) { continue }
         if ($c.Kind -eq 'registry') {
             if (-not (Test-PcLeftoverKeyAllowed $c.Path $ctx)) { continue }
@@ -1566,6 +1961,8 @@ function ConvertTo-PcQuarantineEntry($Raw, [string]$Folder) {
         Sid = $sid
         # A key only partly deleted: the saved copy is complete, the rest of the key is still there
         Partial = ($Raw.partial -eq $true)
+        # An empty admin-only folder was left at the original path (see New-PcTombstone)
+        Tombstone = ($Raw.tombstone -eq $true)
     }
 }
 
@@ -1608,7 +2005,8 @@ function Update-PcQuarantineEntries([scriptblock]$Change) {
             version = 1
             entries = @($new | ForEach-Object {
                 [ordered]@{ id = $_.Id; program = $_.Program; kind = $_.Kind; originalPath = $_.OriginalPath; storedPath = $_.StoredPath
-                    bytes = $_.Bytes; date = ([datetime]$_.Date).ToString('o'); sid = [string]$_.Sid; partial = [bool]$_.Partial }
+                    bytes = $_.Bytes; date = ([datetime]$_.Date).ToString('o'); sid = [string]$_.Sid; partial = [bool]$_.Partial
+                    tombstone = [bool]$_.Tombstone }
             })
         }
         $temp = "$path.tmp"
@@ -1618,12 +2016,85 @@ function Update-PcQuarantineEntries([scriptblock]$Change) {
 }
 
 function Get-PcQuarantine {
-    # Newest first; Missing when the stored copy is gone (deleted by hand, say)
+    # Newest first; Missing when the stored copy is gone (deleted by hand, say). Entry folders made
+    # before they were closed to other users are closed here.
     $entries = @(Read-PcQuarantineEntries)
     $list = foreach ($e in $entries) {
+        try { Protect-PcEntryFolder (Split-Path $e.StoredPath -Parent) } catch { Write-PcLog "Quarantine entry $($e.Id) not closed: $($_.Exception.Message)" 'Warn' }
         $e | Add-Member -NotePropertyName Missing -NotePropertyValue (-not (Test-PcPathPresent $e.StoredPath)) -PassThru
     }
     @($list) | Sort-Object @{ Expression = { $_.Date }; Descending = $true }, Id
+}
+
+function Get-PcAdminOnlyDescriptor([switch]$UsersRead) {
+    # A protected DACL: SYSTEM and Administrators full control, passed on to what is created inside;
+    # -UsersRead adds read and run for Users. Tests run as a standard user in a temp folder, so
+    # there (and only while the registry is redirected, as Assert-PcDataTrusted does) the test
+    # account gets full control too, or it couldn't work in or clean up the folder.
+    $sddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+    if ($UsersRead) { $sddl += '(A;OICI;0x1200a9;;;BU)' }
+    if ($Pc.RegistryRedirect) { $sddl += "(A;OICI;FA;;;$(Get-PcCurrentUserSid))" }
+    $sd = New-Object Security.AccessControl.RawSecurityDescriptor $sddl
+    $bytes = New-Object byte[] $sd.BinaryLength
+    $sd.GetBinaryForm($bytes, 0)
+    return , $bytes
+}
+
+function New-PcEntryFolder([string]$Folder, [string]$Id) {
+    # One entry's folder, closed to every other account as it is created: a saved HKCU key (tokens,
+    # passwords) or a read-protected HKLM key must not become readable by Users, which the data
+    # folder lets read
+    $why = [PitCrew.SafeMove]::CreateChildFolder($Folder, $Id, (Get-PcAdminOnlyDescriptor))
+    if ($why) { throw "The quarantine folder could not be prepared: $why" }
+    $path = Join-Path $Folder $Id
+    if (-not $Pc.RegistryRedirect -and -not (Test-PcPathTrusted $path)) { throw 'The quarantine folder could not be prepared: it is not administrators only' }
+    return $path
+}
+
+function Protect-PcEntryFolder([string]$Path) {
+    # Closes an entry folder made before entries were closed. Its DACL is replaced on the handle
+    # alone: what was moved into it keeps its own permissions.
+    if (-not [IO.Directory]::Exists($Path)) { return }
+    $acl = Get-Acl -LiteralPath $Path
+    $open = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+        Where-Object { $_.AccessControlType -eq 'Allow' -and @('S-1-5-32-545', 'S-1-1-0', 'S-1-5-11', 'S-1-5-4') -contains $_.IdentityReference.Value })
+    if ($acl.AreAccessRulesProtected -and $open.Count -eq 0) { return }
+    $why = [PitCrew.SafeMove]::SetFolderSecurity($Path, (Get-PcAdminOnlyDescriptor))
+    if ($why) { throw $why }
+    Write-PcLog "Quarantine folder $Path closed to other accounts"
+}
+
+function Test-PcParentTrusted([string]$Path) {
+    # Replaced in the tests (their folders belong to the test user). Can only administrators create
+    # something here? Program Files (both) and Windows belong to TrustedInstaller, which
+    # Test-PcPathTrusted rejects, yet no user can create anything in them. ProgramData and drive
+    # roots let users create folders; everything else must pass Test-PcPathTrusted.
+    foreach ($name in 'ProgramFiles', 'ProgramFilesX86', 'Windows') {
+        if (Test-PcPathSame $Path ([Environment]::GetFolderPath($name))) { return $true }
+    }
+    return [bool](Test-PcPathTrusted $Path)
+}
+
+function New-PcTombstone([string]$Path) {
+    # Where a machine folder was moved out of a parent other users can write to (C:\ProgramData\
+    # Acme, say), an empty folder only administrators can change takes its place: a scheduled task
+    # or service PitCrew doesn't know about may still run something from that path as SYSTEM, and a
+    # user must not be able to create it again. Created by handle with its DACL; "" when done.
+    $why = [PitCrew.SafeMove]::CreateChildFolder((Split-Path $Path -Parent), (Split-Path $Path -Leaf), (Get-PcAdminOnlyDescriptor -UsersRead))
+    if ($why) { return $why }
+    if (-not $Pc.RegistryRedirect -and -not (Test-PcPathTrusted $Path)) {
+        [void](Remove-PcTombstone $Path)
+        return 'it is not administrators only'
+    }
+    return ''
+}
+
+function Remove-PcTombstone([string]$Path) {
+    # Only when it is still ours: a plain, empty folder only administrators can change
+    if (-not [PitCrew.SafeMove]::IsPlain($Path) -or @([PitCrew.SafeMove]::Walk($Path)).Count -gt 0) { return $false }
+    if (-not $Pc.RegistryRedirect -and -not (Test-PcPathTrusted $Path)) { return $false }
+    [void][PitCrew.SafeMove]::Delete($Path, [PitCrew.SafeDelete]::FinalPath((Split-Path $Path -Parent)))
+    return -not (Test-PcPathPresent $Path)
 }
 
 function Remove-PcSafeTree([string]$Path, [string]$ParentFinal) {
@@ -1640,11 +2111,11 @@ function Remove-PcSafeTree([string]$Path, [string]$ParentFinal) {
         if (-not $own -or -not (Test-PcPathSame $own $Path)) { return $false }
         $entries = @([PitCrew.SafeMove]::Walk($Path))
         foreach ($e in $entries) { if ($e.IsLink) { [void][PitCrew.SafeMove]::DeleteLink([PitCrew.SafeMove]::Long($e.Path), $own) } }
-        foreach ($e in $entries) { if (-not $e.IsLink -and -not $e.IsDirectory) { [void][PitCrew.SafeDelete]::Delete([PitCrew.SafeMove]::Long($e.Path), $own) } }
+        foreach ($e in $entries) { if (-not $e.IsLink -and -not $e.IsDirectory) { [void][PitCrew.SafeMove]::Delete([PitCrew.SafeMove]::Long($e.Path), $own) } }
         $dirs = @($entries | Where-Object { $_.IsDirectory -and -not $_.IsLink } | Sort-Object { $_.Path.Length } -Descending)
-        foreach ($e in $dirs) { [void][PitCrew.SafeDelete]::Delete([PitCrew.SafeMove]::Long($e.Path), $own) }
+        foreach ($e in $dirs) { [void][PitCrew.SafeMove]::Delete([PitCrew.SafeMove]::Long($e.Path), $own) }
     }
-    [void][PitCrew.SafeDelete]::Delete($Path, $ParentFinal)
+    [void][PitCrew.SafeMove]::Delete($Path, $ParentFinal)
     return -not (Test-PcPathPresent $Path)
 }
 
@@ -1664,17 +2135,21 @@ function Remove-PcRegistryTree($Parts) {
 }
 
 function Restore-PcRegistryTree($Parts, [string]$File) {
-    $why = [PitCrew.SafeRegistry]::Restore($Parts.Hive, $Parts.Sub, $File)
+    # Under HKLM the nearest existing key above must be one only administrators can change
+    $why = [PitCrew.SafeRegistry]::Restore($Parts.Hive, $Parts.Sub, $File, ($Parts.Hive -eq 'HKLM'))
     if ($why) { throw "The key could not be written back: $why" }
 }
 
 function Move-PcToQuarantine {
     # Moves the ticked leftovers into the quarantine folder (registry keys are saved, then
-    # deleted). Every check is made again right before the move: the list may be minutes old.
+    # deleted). The search's checks are made again right before the move, the list may be minutes
+    # old: the place and name rules, links, the volume, what installed programs, services, tasks,
+    # COM servers and Run entries still use, and what is running.
     # Result per item: moved, skipped (no longer there), partial (a key only partly deleted: its
     # complete saved copy is in quarantine, nothing is written back by itself) or failed.
     param([Parameter(Mandatory)][object[]]$Items, [Parameter(Mandatory)][string]$Program, [System.Collections.IDictionary]$Roots)
-    $ctx = Get-PcLeftoverContext -Roots $Roots -SkipUser:([bool](Test-PcUserMismatch))
+    $ctx = Get-PcLeftoverContext -Roots $Roots -SkipUser:([bool](Test-PcUserMismatch)) -WithClaims
+    $running = @(Get-PcRunningPaths)
     $folder = $null
     $folderFinal = $null
     $dataVolume = Get-PcPathVolume $Pc.DataDir
@@ -1684,6 +2159,7 @@ function Move-PcToQuarantine {
         # Set while the item sits in the quarantine folder unrecorded: then nothing there is deleted
         $holding = $false
         $partial = $false
+        $tombstone = $false
         try {
             $kind = [string]$item.Kind
             $path = [string]$item.Path
@@ -1697,8 +2173,7 @@ function Move-PcToQuarantine {
                 if (-not (Test-PcLeftoverKeyAllowed $path $ctx -ForDelete)) { throw 'The key is protected, holds a link or cannot be deleted' }
                 if (-not $perUser -and -not (Test-PcRegistryTreeTrusted $path)) { throw (Get-PcText 'programs.why.weakKey') }
                 $parts = ConvertTo-PcRegistryParts $path
-                $entryDir = Join-Path $folder $id
-                [void][IO.Directory]::CreateDirectory($entryDir)
+                $entryDir = New-PcEntryFolder $folder $id
                 $stored = Join-Path $entryDir $script:PcRegistryFileName
                 Save-PcRegistryTree $parts $stored
                 $holding = $true
@@ -1709,22 +2184,34 @@ function Move-PcToQuarantine {
             } else {
                 if (-not (Test-PcPathPresent $path)) { $r.Result = 'skipped'; $r; continue }
                 if (-not (Test-PcLeftoverPathAllowed $path $ctx)) { throw 'Protected, a link, or not where expected' }
+                if (Test-PcLeftoverClaimed $path $ctx) { throw 'Still used by an installed program, a service, a scheduled task or a COM server' }
+                if (@($running | Where-Object { (Test-PcPathSame $_ $path) -or (Test-PcPathUnder $_ $path) }).Count) { throw (Get-PcText 'programs.why.inUse') }
                 $isFolder = [IO.Directory]::Exists($path)
                 if (($kind -eq 'folder') -ne $isFolder) { throw "Not a $kind any more" }
                 # A rename can't leave the volume; a copy across volumes could walk into links
                 if ((Get-PcPathVolume $path) -ne $dataVolume) { throw (Get-PcText 'programs.why.otherDrive') }
                 $bytes = if ($isFolder) { Get-PcFolderBytes $path } else { [int64](New-Object IO.FileInfo $path).Length }
-                $entryDir = Join-Path $folder $id
-                [void][IO.Directory]::CreateDirectory($entryDir)
+                # A machine folder in a parent other users can write to leaves a tombstone behind
+                $tombstone = $isFolder -and -not $perUser -and -not (Test-PcParentTrusted (Split-Path $path -Parent))
+                $entryDir = New-PcEntryFolder $folder $id
                 $leaf = Split-Path $path -Leaf
                 $stored = Join-Path $entryDir $leaf
                 $why = [PitCrew.SafeMove]::MoveInto($path, $entryDir, $leaf)
                 if ($why) { throw $why }
                 $holding = $true
+                if ($tombstone) {
+                    $why = New-PcTombstone $path
+                    if ($why) {
+                        # Unprotected, the path would be free for any user to fill: the folder goes back
+                        if (-not [PitCrew.SafeMove]::MoveInto($stored, (Split-Path $path -Parent), $leaf)) { $holding = $false }
+                        $tombstone = $false
+                        throw "The freed folder could not be protected ($why); put back: $(-not $holding)"
+                    }
+                }
             }
             $sid = if ($perUser) { Get-PcCurrentUserSid } else { '' }
             $entry = [pscustomobject]@{ Id = $id; Program = $Program; Kind = $kind; OriginalPath = $path; StoredPath = $stored; Bytes = $bytes
-                Date = Get-Date; Sid = $sid; Partial = $partial }
+                Date = Get-Date; Sid = $sid; Partial = $partial; Tombstone = $tombstone }
             try {
                 Update-PcQuarantineEntries { param($list) @($list) + $entry }
             } catch {
@@ -1733,7 +2220,7 @@ function Move-PcToQuarantine {
                 $saveError = $_.Exception.Message
                 if ($kind -eq 'registry') {
                     if (-not $partial) { try { Restore-PcRegistryTree $parts $stored; $holding = $false } catch { } }
-                } elseif (-not [PitCrew.SafeMove]::MoveInto($stored, (Split-Path $path -Parent), (Split-Path $path -Leaf))) { $holding = $false }
+                } elseif ((-not $tombstone -or (Remove-PcTombstone $path)) -and -not [PitCrew.SafeMove]::MoveInto($stored, (Split-Path $path -Parent), (Split-Path $path -Leaf))) { $holding = $false }
                 throw "Not recorded ($saveError); put back: $(-not $holding)"
             }
             $holding = $false
@@ -1758,19 +2245,20 @@ function Move-PcToQuarantine {
     }
 }
 
-function New-PcParentFolders([string]$Parent) {
-    # Recreates a missing parent one level at a time; each level must be a plain folder exactly
-    # where named before anything is created inside it, and after
+function New-PcParentFolders {
+    # Recreates a missing parent one level at a time, each by handle inside a parent that is a
+    # plain folder exactly where named (CreateChildFolder). For a machine item, the folder it all
+    # goes into must be one only administrators can change: else a user could have prepared it.
+    param([string]$Parent, [switch]$Machine)
     $chain = @()
     $probe = $Parent
     while ($probe -and -not [IO.Directory]::Exists($probe)) { $chain = @($probe) + $chain; $probe = Split-Path $probe -Parent }
     if (-not $probe) { throw "Cannot recreate $Parent" }
+    if ($Machine -and -not (Test-PcParentTrusted $probe)) { throw "Cannot recreate $Parent : $probe can be changed by other users" }
     foreach ($level in $chain) {
-        $up = Split-Path $level -Parent
-        if (-not [PitCrew.SafeMove]::IsPlain($up)) { throw "Cannot recreate $Parent : $up is a link or not where expected" }
         Assert-PcProgramsPathAllowed $level
-        [void][IO.Directory]::CreateDirectory($level)
-        if (-not [PitCrew.SafeMove]::IsPlain($level)) { throw "Cannot recreate $Parent : $level is not where expected" }
+        $why = [PitCrew.SafeMove]::CreateChildFolder((Split-Path $level -Parent), (Split-Path $level -Leaf), $null)
+        if ($why) { throw "Cannot recreate $Parent : $why" }
     }
 }
 
@@ -1795,31 +2283,41 @@ function Restore-PcQuarantine {
                 $parts = ConvertTo-PcRegistryParts $e.OriginalPath
                 if (-not $e.Partial -and (Test-Path -LiteralPath $e.OriginalPath)) { $r.Result = 'exists'; $r; continue }
                 if (-not [IO.File]::Exists($e.StoredPath)) { $r.Result = 'missing'; $r; continue }
+                $failure = $null
                 try {
                     Restore-PcRegistryTree $parts $e.StoredPath
                 } catch {
+                    $failure = $_.Exception.Message
                     # Written halfway: the next try completes it instead of stopping at "exists"
                     if (-not $e.Partial -and (Test-Path -LiteralPath $e.OriginalPath)) {
                         $failedId = $e.Id
                         try { Update-PcQuarantineEntries { param($list) foreach ($x in $list) { if ($x.Id -eq $failedId) { $x.Partial = $true }; $x } } } catch { }
                     }
-                    throw
                 }
-                # Keys written back take their parent's permissions, not the ones they had: a
-                # machine key that comes back writable by standard users is deleted again (the
-                # saved copy stays in quarantine)
-                if (-not $e.Sid -and -not (Test-PcRegistryTreeTrusted $e.OriginalPath)) {
+                # Whether it worked or stopped halfway: a machine key that is now writable by
+                # standard users is deleted again (the saved copy stays in quarantine)
+                if (-not $e.Sid -and (Test-Path -LiteralPath $e.OriginalPath) -and -not (Test-PcRegistryTreeTrusted $e.OriginalPath)) {
                     if (-not (Remove-PcRegistryTree $parts)) { Write-PcLog "Restored key $($e.OriginalPath) is writable by users and could not be deleted again" 'Error' }
-                    throw (Get-PcText 'programs.why.weakKey')
+                    if (-not $failure) { $failure = Get-PcText 'programs.why.weakKey' }
                 }
+                if ($failure) { throw $failure }
             } else {
                 Assert-PcProgramsPathAllowed $e.OriginalPath
+                $storedThere = Test-PcPathPresent $e.StoredPath
+                # The tombstone PitCrew left goes first, only while it is still its own, empty one
+                $tombRemoved = $e.Tombstone -and $storedThere -and (Test-PcPathPresent $e.OriginalPath) -and (Remove-PcTombstone $e.OriginalPath)
                 if (Test-PcPathPresent $e.OriginalPath) { $r.Result = 'exists'; $r; continue }
-                if (-not (Test-PcPathPresent $e.StoredPath)) { $r.Result = 'missing'; $r; continue }
+                if (-not $storedThere) { $r.Result = 'missing'; $r; continue }
                 $parent = Split-Path $e.OriginalPath -Parent
-                if (-not [IO.Directory]::Exists($parent)) { New-PcParentFolders $parent }
-                $why = [PitCrew.SafeMove]::MoveInto($e.StoredPath, $parent, (Split-Path $e.OriginalPath -Leaf))
-                if ($why) { throw $why }
+                try {
+                    if (-not [IO.Directory]::Exists($parent)) { New-PcParentFolders $parent -Machine:(-not $e.Sid) }
+                    $why = [PitCrew.SafeMove]::MoveInto($e.StoredPath, $parent, (Split-Path $e.OriginalPath -Leaf))
+                    if ($why) { throw $why }
+                } catch {
+                    # Not back: the path is protected again
+                    if ($tombRemoved) { [void](New-PcTombstone $e.OriginalPath) }
+                    throw
+                }
             }
             $r.Result = 'restored'
             Write-PcLog "Restored $($e.Kind) $($e.OriginalPath) from quarantine"
