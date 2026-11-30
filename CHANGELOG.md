@@ -11,6 +11,12 @@
   the window, in two columns when it is wide, and lists every page.
 - **Appearance:** the gear at the top changes the interface size (90 to 125%, dialogs included) and
   the accent color (red, blue, green, purple, orange or pink); both are remembered.
+- **Weekly cleanup (optional):** a box on the Cleanup page has Windows delete temp files older than
+  a day every Sunday at noon (or at the next start), nothing else. Off until you turn it on, and only
+  the installed copy can schedule it. Windows' Temp is cleaned by a task under Windows' own SYSTEM
+  account and your Temp by a task in your account without administrator rights, so nothing runs
+  elevated in an environment a normal program could change. Each task is read back and checked after
+  it is created; turning it off or uninstalling removes them.
 - **Live monitor:** a new page with the processor (each core too), memory, graphics card (each
   engine, video memory, and the temperature on NVIDIA cards through a signed nvidia-smi), network,
   disks and the busiest programs, read every 2 seconds only while the page is on screen and the

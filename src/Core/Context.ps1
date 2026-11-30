@@ -202,6 +202,46 @@ function Assert-PcDataTrusted {
     if ((Test-Path -LiteralPath $journal) -and -not (Test-PcPathTrusted $journal)) { throw (Get-PcText 'error.dataUntrusted') }
 }
 
+# The weekly cleanup (src\Modules\Schedule.ps1) runs the installed copy as SYSTEM, so it may only
+# ever run code that only administrators can change. These checks live here, not there, because
+# PitCrew.ps1 -ScheduledCleanup makes them before it loads any other file of PitCrew.
+
+function Get-PcInstalledRoot {
+    # Where Install.bat puts PitCrew (src\Setup.ps1), from the known folder, not %ProgramFiles%
+    [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'PitCrew')
+}
+
+function Test-PcScheduleCodeTrusted([string]$Root) {
+    # The folder, PitCrew.ps1 and every script and folder under src must be changeable by
+    # administrators only, and none a link (a link's own permissions say nothing about where it leads)
+    if (-not (Test-PcPathTrusted $Root)) { return $false }
+    if (-not (Test-PcPathTrusted (Join-Path $Root 'PitCrew.ps1'))) { return $false }
+    $src = Join-Path $Root 'src'
+    if (-not (Test-PcPathTrusted $src)) { return $false }
+    $pending = New-Object System.Collections.Generic.Stack[string]
+    $pending.Push($src)
+    while ($pending.Count -gt 0) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop)) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+            if ($item.PSIsContainer) {
+                if (-not (Test-PcPathTrusted $item.FullName)) { return $false }
+                $pending.Push($item.FullName)
+            } elseif ($item.Extension -ieq '.ps1' -and -not (Test-PcPathTrusted $item.FullName)) { return $false }
+        }
+    }
+    return $true
+}
+
+function Get-PcScheduleCodeBlocker([string]$Root) {
+    # Why the copy in $Root may not be scheduled or run by the weekly cleanup ($null when it may):
+    # 'notInstalled' or 'untrustedFolder', with texts as schedule.blocked.<reason>
+    $installed = (Get-PcInstalledRoot).TrimEnd('\')
+    if (-not $Root -or $Root.TrimEnd('\') -ine $installed) { return 'notInstalled' }
+    $codeTrusted = try { Test-PcScheduleCodeTrusted $installed } catch { $false }
+    if (-not $codeTrusted) { return 'untrustedFolder' }
+    return $null
+}
+
 function Get-PcUntrustedJournals {
     $parent = Split-Path $Pc.DataDir.TrimEnd('\') -Parent
     $leaf = Split-Path $Pc.DataDir.TrimEnd('\') -Leaf

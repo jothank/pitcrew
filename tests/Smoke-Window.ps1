@@ -127,7 +127,13 @@ Test-Page 'updates search (read only)' { Invoke-PcSearchUpdates } {
         @($items | Where-Object { @('program', 'windows') -notcontains $_.Data.Kind }).Count -eq 0 -and $Ui.PageInfo.Text -notlike '*updates.*'
 }
 Test-Page 'leaving dashboard' { Show-PcPage 'maintenance' } { param($items) $Ui.DashboardPanel.Visibility -eq 'Collapsed' -and $Ui.AnalysisPanel.Visibility -eq 'Collapsed' }
-Test-Page 'cleanup' { Show-PcPage 'cleanup' } { param($items) $items.Count -eq @($script:PcCleanupTargets).Count }
+Test-Page 'cleanup' { Show-PcPage 'cleanup' } {
+    param($items)
+    # The weekly cleanup card: this copy isn't the installed one, so it can't be turned on here
+    Write-Host "    weekly cleanup: on $($Ui.ScheduleBox.IsChecked), can change $($Ui.ScheduleBox.IsEnabled), note '$($Ui.ScheduleNote.Text -replace "`n", ' | ')'"
+    $items.Count -eq @($script:PcCleanupTargets).Count -and $Ui.ScheduleCard.Visibility -eq 'Visible' -and -not $Ui.ScheduleBox.IsEnabled -and
+        $Ui.ScheduleText.Text -notlike 'schedule.*' -and $Ui.ScheduleNote.Text -notmatch '(^|\n)schedule\.'
+}
 Test-Page 'apps' { Show-PcPage 'apps' } { param($items) $items.Count -eq @(Get-PcAppCatalog).Count }
 Test-Page 'drivers summary' { Show-PcPage 'drivers' } { param($items) [bool]$Ui.PageInfo.Text }
 Test-Page 'driver search' { Invoke-PcSearchDrivers } { param($items) $Ui.EmptyText.Visibility -eq 'Visible' -or $items.Count -gt 0 }

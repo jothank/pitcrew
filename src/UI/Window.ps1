@@ -729,6 +729,7 @@ function Show-PcPage([string]$Page) {
     $Ui.HealthCharts.Visibility = 'Collapsed'
     $Ui.KitsPanel.Visibility = 'Collapsed'
     $Ui.StoreCard.Visibility = 'Collapsed'
+    $Ui.ScheduleCard.Visibility = 'Collapsed'
     $Ui.MonitorPanel.Visibility = 'Collapsed'
     # The monitor reads only while its page is on screen
     if ($Page -ne 'monitor') { Stop-PcMonitorHere }
@@ -1916,9 +1917,13 @@ function Invoke-PcSetDevicePower([bool]$Enabled) {
 # --- Cleanup --------------------------------------------------------------------------------------
 
 function Invoke-PcAnalyzeCleanup {
-    Start-PcJob -Work { param($Sync) Get-PcCleanupTargets } -Status (Get-PcText 'status.analyzing') -OnDone {
-        param($r)
+    # The weekly cleanup's state comes with it: one job, and the card shows with the list
+    $work = { param($Sync) [pscustomobject]@{ Targets = @(Get-PcCleanupTargets); Schedule = $(try { Get-PcScheduleState } catch { $null }) } }
+    Start-PcJob -Work $work -Status (Get-PcText 'status.analyzing') -OnDone {
+        param($res)
         if ($script:PcPage -ne 'cleanup') { return }
+        $r = @($res[-1].Targets)
+        Show-PcScheduleCard $res[-1].Schedule
         Set-PcItems @(foreach ($t in $r) {
             $meta = Get-PcText 'cleanup.meta' -FormatArgs (Format-PcBytes $t.Bytes), $t.Files
             if ($t.Id -eq 'delivery-optimization') { $meta = Format-PcBytes $t.Bytes }
@@ -1944,6 +1949,70 @@ function Invoke-PcRunCleanup {
         foreach ($bad in @($r | Where-Object Error)) { $text += "`n" + ('{0}: {1}' -f ((Get-PcText "cleanup.$($bad.Id).detail") -split '[.。]')[0], $bad.Error) }
         Show-PcMessage $text
         Invoke-PcAnalyzeCleanup
+    }
+}
+
+# --- Weekly cleanup (src\Modules\Schedule.ps1) -----------------------------------------------------
+
+$script:PcScheduleUpdating = $false
+
+function Show-PcScheduleCard($State) {
+    # The card on the Cleanup page: off until the person turns it on, with why when it can't be
+    $script:PcScheduleUpdating = $true
+    try {
+        $Ui.ScheduleCard.Visibility = 'Visible'
+        $Ui.ScheduleText.Text = Get-PcText 'schedule.title'
+        $notes = @()
+        if (-not $State) {
+            $Ui.ScheduleBox.IsChecked = $false
+            $Ui.ScheduleBox.IsEnabled = $false
+            $notes += Get-PcText 'schedule.notRead'
+        } else {
+            # A task at PitCrew's place that isn't as PitCrew made it shows as on, so unticking removes it
+            $foreign = $State.Registered -and -not $State.Ours
+            $Ui.ScheduleBox.IsChecked = [bool]($State.On -or $foreign)
+            if ($foreign) { $notes += Get-PcText 'schedule.notOurs' }
+            if ($State.On) {
+                if ($State.LastRun -and $State.LastOutcome) {
+                    $how = if ($State.LastOutcome -eq 'Failed') { Get-PcText 'schedule.lastFailed' -FormatArgs ('0x{0:X8}' -f [int64]$State.LastResult) }
+                           else { Get-PcText "schedule.last$($State.LastOutcome)" }
+                    $notes += Get-PcText 'schedule.lastRun' -FormatArgs ([datetime]$State.LastRun).ToString('g'), $how
+                }
+                if ($State.NextRun) { $notes += Get-PcText 'schedule.nextRun' -FormatArgs ([datetime]$State.NextRun).ToString('g') }
+            } elseif (-not $foreign) { $notes += Get-PcText 'schedule.offNote' }
+            # Why it can't be turned on (or why the weekly run would skip), on or off
+            if ($State.Blocker) { $notes += Get-PcText "schedule.blocked.$($State.Blocker)" }
+            # Turning it off only needs an administrator; turning it on needs every check to pass
+            $Ui.ScheduleBox.IsEnabled = $script:PcIsAdmin -and -not $script:PcJob -and ($State.Registered -or -not $State.Blocker)
+        }
+        $Ui.ScheduleNote.Text = $notes -join "`n"
+    } finally { $script:PcScheduleUpdating = $false }
+}
+
+function Invoke-PcToggleSchedule {
+    if ($script:PcScheduleUpdating) { return }
+    $want = [bool]$Ui.ScheduleBox.IsChecked
+    # Another job running: the click would be dropped, so the box goes back to how it was
+    if ($script:PcJob -or ($want -and -not (Confirm-PcAction (Get-PcText 'schedule.confirmOn')))) {
+        $script:PcScheduleUpdating = $true
+        $Ui.ScheduleBox.IsChecked = -not $want
+        $script:PcScheduleUpdating = $false
+        return
+    }
+    $work = {
+        param($Sync, $On)
+        $err = $null
+        try { if ($On) { Enable-PcScheduledCleanup } else { Disable-PcScheduledCleanup } } catch { $err = $_.Exception.Message }
+        $state = try { Get-PcScheduleState } catch { $null }
+        [pscustomobject]@{ Error = $err; State = $state }
+    }
+    Start-PcJob -Work $work -Arguments @{ On = $want } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        $res = $r[-1]
+        if ($script:PcPage -eq 'cleanup') { Show-PcScheduleCard $res.State }
+        if ($res.Error) { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $res.Error) 'Error' }
+        elseif ($res.State -and $res.State.On) { $Ui.StatusText.Text = Get-PcText 'schedule.turnedOn' }
+        else { $Ui.StatusText.Text = Get-PcText 'schedule.turnedOff' }
     }
 }
 
@@ -3205,7 +3274,7 @@ function New-PcWindow {
         'PaletteLayer', 'PaletteScrim', 'PaletteBox', 'PaletteHint', 'PaletteList', 'PaletteEmpty', 'PaletteFooter', 'CancelJob', 'GameChip', 'GameChipText',
         'DiskPanel', 'DiskDrives', 'DiskResult', 'DiskOpenHere', 'DiskUp', 'DiskWhere', 'DiskWhereNote', 'DiskFolders', 'DiskTypesTitle', 'DiskTypes',
         'DiskMapBox', 'DiskMap', 'DiskCompareCard', 'DiskCompareTitle', 'DiskCompareNote', 'DiskChanges', 'DiskFindDups', 'DiskDupTitle', 'DiskDupNote', 'DiskDups', 'DiskSummaryTitle', 'DiskSummary', 'DiskSummaryNote', 'DiskFilesTitle', 'DiskFiles', 'HealthCharts', 'DashShortcuts', 'GameHero', 'GameHeroGlow', 'GameHeroDot', 'GameHeroTitle', 'GameHeroText', 'AboutColumns', 'AboutRight',
-        'KitsPanel', 'KitsTitle', 'KitTiles', 'StoreCard', 'StoreTitle', 'StoreText', 'StoreOpen', 'MonitorPanel', 'MonitorTop', 'MonitorMid', 'MonCpuCard', 'MonMemCard', 'MonGpuCard', 'MonNetCard', 'MonDiskCard', 'MonCpuValue', 'MonCpuTitle', 'MonCpuBar', 'MonCoresTitle', 'MonCores', 'MonSystem', 'MonMemValue', 'MonMemTitle', 'MonMemBar', 'MonMemText', 'MonMemCommit',
+        'KitsPanel', 'KitsTitle', 'KitTiles', 'StoreCard', 'StoreTitle', 'StoreText', 'StoreOpen', 'ScheduleCard', 'ScheduleBox', 'ScheduleText', 'ScheduleNote', 'MonitorPanel', 'MonitorTop', 'MonitorMid', 'MonCpuCard', 'MonMemCard', 'MonGpuCard', 'MonNetCard', 'MonDiskCard', 'MonCpuValue', 'MonCpuTitle', 'MonCpuBar', 'MonCoresTitle', 'MonCores', 'MonSystem', 'MonMemValue', 'MonMemTitle', 'MonMemBar', 'MonMemText', 'MonMemCommit',
         'MonGpuValue', 'MonGpuTitle', 'MonGpuBar', 'MonGpuName', 'MonEngines', 'MonGpuMem', 'MonNetTitle', 'MonNet', 'MonNetEmpty', 'MonDiskTitle', 'MonDisks', 'MonProcTitle', 'MonProcNote',
         'MonProcHeadName', 'MonProcHeadPid', 'MonProcHeadCpu', 'MonProcHeadMem', 'MonProcs', 'MonNote',  'AppearanceButton', 'AppearancePopup', 'AppearanceTitle', 'AppearanceSizeLabel', 'ScaleOptions', 'AppearanceAccentLabel', 'AccentOptions') {
         $Ui[$name] = $window.FindName($name)
@@ -3404,6 +3473,7 @@ function New-PcWindow {
     $Ui.DiskMap.Add_MouseLeftButtonUp({ param($s, $e) Invoke-PcDiskMapClick $e.OriginalSource })
     $Ui.DiskFindDups.Add_Click({ Invoke-PcFindDuplicates })
     $Ui.StoreOpen.Add_Click({ Open-PcStoreUpdates })
+    $Ui.ScheduleBox.Add_Click({ Invoke-PcToggleSchedule })
     # A copy shown selected in Explorer; a changed folder opened
     $Ui.DiskDups.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler] {
             param($s, $e)

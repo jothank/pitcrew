@@ -19,9 +19,10 @@
     Interface language, e.g. en, pt-BR, es. Defaults to the Windows language.
 
 .PARAMETER ScheduledCleanup
-    What the weekly cleanup task runs, once the person turns it on in the Cleanup page: deletes temp
-    files older than a day. Does nothing unless this is the installed copy in a folder only
-    administrators can change.
+    What the weekly cleanup tasks run, once the person turns it on in the Cleanup page: deletes temp
+    files older than a day, from Windows' Temp folder when run as SYSTEM and from the person's own
+    when run as them without administrator rights. Does nothing unless this is the installed copy in
+    a folder only administrators can change, and never when run elevated as a person.
 
 .PARAMETER NoRestorePoint
     Test mode for Windows Sandbox and VMs, which can't create restore points. Changes are still
@@ -46,6 +47,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Windows' own modules only, before anything else runs. PSModulePath starts with
+# Documents\WindowsPowerShell\Modules, which any program running as the user can write to: as
+# administrator, a module planted there under the name of one PowerShell loads by itself on first
+# use (Microsoft.PowerShell.Management for Join-Path or Test-Path, ScheduledTasks, Storage...)
+# would run elevated. So only .NET calls here: the first cmdlet would already load its module
+# from the old path. Both folders below only administrators can change. Background jobs share this.
+$env:PSModulePath = [IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell\v1.0\Modules') + ';' +
+    [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsPowerShell\Modules')
+
 # A 32-bit PowerShell on 64-bit Windows (started by a 32-bit program) would write machine settings
 # into WOW6432Node, where they do nothing: hand over to the 64-bit one with the same arguments.
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
@@ -61,6 +71,16 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     $null = $child.Handle   # keeps the exit code readable after the process ends
     $child.WaitForExit()
     exit $child.ExitCode
+}
+
+if ($ScheduledCleanup) {
+    # Started by a weekly task (src\Modules\Schedule.ps1), as SYSTEM or as the person without
+    # administrator rights. Nothing else of PitCrew loads before this copy is shown to be the
+    # installed one, in a folder only administrators can change. src\Core\Context.ps1, which holds
+    # that check, is the one file read first: like this script, it is only as safe as the program
+    # folder's permissions, which the check then confirms for everything else.
+    . ([IO.Path]::Combine($PSScriptRoot, 'src\Core\Context.ps1'))
+    if (Get-PcScheduleCodeBlocker $PSScriptRoot) { exit 3 }
 }
 
 . (Join-Path $PSScriptRoot 'src\Load.ps1')
@@ -88,7 +108,9 @@ if ($List) {
 }
 
 if ($ScheduledCleanup) {
-    # Started by the weekly task; it checks again where it runs from before deleting anything
+    # It checks again where it runs from, and as whom, before deleting anything. Exit codes, which
+    # Task Scheduler keeps as the last result (Get-PcScheduleOutcome): 0 cleaned, 1 a folder
+    # failed, 3 skipped without deleting anything.
     $run = Invoke-PcScheduledCleanup -Root $PSScriptRoot
     if (-not $run.Ran) { exit 3 }
     exit $(if (@($run.Results | Where-Object Error).Count -gt 0) { 1 } else { 0 })

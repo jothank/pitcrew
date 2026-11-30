@@ -39,6 +39,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows' own modules only, with .NET calls only (see PitCrew.ps1): a module planted in the user's
+# Documents would run here as administrator, and the first cmdlet would already load one
+$env:PSModulePath = [IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell\v1.0\Modules') + ';' +
+    [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsPowerShell\Modules')
 if ($Install -eq $Uninstall) { [Console]::Error.WriteLine('Use either -Install or -Uninstall.'); exit 1 }
 # Whoever started this (Settings, a console) may have left it in the program folder, and a process
 # working there holds the folder: the update or removal could never move it
@@ -62,10 +66,16 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
 
 $root = Split-Path $PSScriptRoot -Parent
 
-# Only the version, the text helpers and the admin check. No logging: as administrator, logs go to
-# %ProgramData%\PitCrew, which only PitCrew itself sets up (with the permissions it checks for).
+# Only the version, the text helpers, the admin check and the weekly cleanup's tasks (which
+# uninstalling removes; Core\Actions.ps1 holds the guard they start with). Setup never sets up
+# %ProgramData%\PitCrew: Write-PcLog only writes there once PitCrew itself has secured it, and
+# writes nothing otherwise.
 . (Join-Path $PSScriptRoot 'Core\Context.ps1')
 . (Join-Path $PSScriptRoot 'Core\I18n.ps1')
+. (Join-Path $PSScriptRoot 'Core\Actions.ps1')
+. (Join-Path $PSScriptRoot 'Modules\Schedule.ps1')
+# What didn't go as it should without stopping the setup, shown in its last message
+$script:PcSetupWarnings = @()
 
 # Everything copied into the program folder. Tests, build tools and Install.bat stay in the zip.
 $script:PcSetupItems = 'PitCrew.ps1', 'PitCrew.bat', 'PitCrew.exe', 'LICENSE', 'README.md', 'README.pt-BR.md',
@@ -366,19 +376,17 @@ function Uninstall-PcSetup {
         try { Move-PcSetupFolder $dir $old } catch { throw (Get-PcText 'setup.inUse') }
     }
 
-    # The weekly cleanup (Cleanup page, src\Modules\Schedule.ps1) runs this copy: without it the task
-    # would only fail every week. Same path and name as there; tests never reach a real task.
+    # The weekly cleanup (Cleanup page, src\Modules\Schedule.ps1) runs this copy: without it the
+    # tasks would only fail every week. Every one goes (Windows', every account's, the first
+    # version's), then the \PitCrew folder in Task Scheduler if nothing else is in it. A failure
+    # doesn't stop the removal halfway; it is logged and said in the last message. Tests never
+    # reach a real task.
     if (-not $testMode) {
-        try {
-            if (Get-ScheduledTask -TaskPath '\PitCrew\' -TaskName 'Weekly cleanup' -ErrorAction SilentlyContinue) {
-                Unregister-ScheduledTask -TaskPath '\PitCrew\' -TaskName 'Weekly cleanup' -Confirm:$false -ErrorAction Stop
-            }
-            # The folder in Task Scheduler too, only when nothing else is in it
-            $scheduler = New-Object -ComObject Schedule.Service
-            $scheduler.Connect()
-            $folder = $scheduler.GetFolder('\PitCrew')
-            if ($folder.GetTasks(1).Count -eq 0 -and $folder.GetFolders(0).Count -eq 0) { $scheduler.GetFolder('\').DeleteFolder('PitCrew', 0) }
-        } catch { }
+        try { Unregister-PcScheduleTasks }
+        catch {
+            Write-PcLog "Uninstall: weekly cleanup tasks not removed: $($_.Exception.Message)" 'Error'
+            $script:PcSetupWarnings += Get-PcText 'schedule.notRemoved' @($_.Exception.Message)
+        }
     }
 
     # Only shortcuts that open this copy. One that can't be read or deleted stays behind rather than
@@ -496,8 +504,13 @@ try {
         }
     } else {
         Uninstall-PcSetup
-        if ($Quiet) { Write-Output 'PitCrew removed' }
-        else { [void](Show-PcSetupMessage (Get-PcText 'setup.uninstalled' @($Pc.DataDir)) 'Info') }
+        if ($Quiet) {
+            Write-Output 'PitCrew removed'
+            foreach ($w in $script:PcSetupWarnings) { [Console]::Error.WriteLine($w) }
+        } else {
+            $text = @(Get-PcText 'setup.uninstalled' @($Pc.DataDir)) + $script:PcSetupWarnings
+            [void](Show-PcSetupMessage ($text -join "`n`n") $(if ($script:PcSetupWarnings) { 'Warning' } else { 'Info' }))
+        }
     }
     exit 0
 } catch {

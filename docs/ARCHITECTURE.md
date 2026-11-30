@@ -124,7 +124,20 @@ nothing (fail closed), and every apply, undo and write into the folder checks th
 
 Cleanup deletes by handle: each file or folder is opened without following a final link, its real
 location is checked against the folder being cleaned, and only then is that exact object deleted.
-A folder swapped for a junction between listing and deleting can't redirect it.
+A folder swapped for a junction between listing and deleting can't redirect it. Each folder being
+cleaned (the root) is opened once (`SafeDelete.OpenRoot`): it must be a real folder whose real path,
+read from that handle, is the path asked for, so a link anywhere on the way is refused. That one
+path is the one walked and the one every deletion is checked against; nothing looks it up again, so
+swapping the root for a junction after the check leads nowhere. The handle is held, without
+`FILE_SHARE_DELETE`, until the cleanup ends, so the root can't even be renamed meanwhile.
+
+The folders come from Windows, never from environment variables: Windows' own from the Windows
+directory, ProgramData from HKLM. The account's own (its Temp, its error reports) depend on rights:
+as administrator they come from the profile folder in HKLM's `ProfileList` (read raw, expanding
+only `%SystemDrive%`/`%SystemRoot%`), because the known-folder path follows
+`HKCU\...\User Shell Folders`, which the account can point at `C:\` or ProgramData without
+administrator rights. Without administrator rights it is the known folder: cleanup then deletes
+only what the account could delete itself.
 
 Undo restores that state and deletes created keys that are empty again, **but only where the
 current value is still the one PitCrew wrote**. If something else changed it since, that action is
@@ -687,6 +700,132 @@ The window sets its own AppUserModelID before it is created, so the taskbar show
 with its icon instead of grouping it with other PowerShell windows. Links in the window open only
 `http`/`https` addresses; as administrator they go through `explorer.exe`, which hands them to the
 desktop's shell, so the browser doesn't start as administrator too.
+
+## Live monitor
+
+`src/Modules/Monitor.ps1` reads, the window shows. The page calls `Start-PcMonitor` when it comes on
+screen, `Get-PcMonitorSample` every 2 seconds from the window's timer (10-20 ms: native calls and one
+PDH query kept open between samples), `ConvertTo-PcMonitorView` (pure) on the previous and current
+samples, and `Stop-PcMonitor` when the page is left, the window is minimized or closed. Nothing is
+read while the page isn't on screen. Per-core times come from `NtQuerySystemInformation` (one call
+per processor group), processes from the same call (no handles opened), network from `GetIfTable2`
+(hardware adapters that are up), graphics cards from DXGI and the PDH counters "GPU Engine" and "GPU
+Adapter Memory", disks from "PhysicalDisk" raw counters; counters are added by their English names,
+which work on every Windows language. A part that can't be read is `$null` and logged once.
+
+The GPU temperature comes only from an NVIDIA card, through `nvidia-smi.exe`, and only when the exe is
+in System32 or `Program Files\NVIDIA Corporation\NVSMI` (known folders, no reparse point), validly
+signed, and signed by NVIDIA (exact `O=NVIDIA Corporation`): either the signer Windows reports, or,
+when that is the driver catalog, the exe's own embedded signature verified by itself. The verdict is
+kept per path, size and write time; nvidia-smi runs hidden with fixed arguments on a pool thread, at
+most every 10 seconds, killed after 3, and its answer is read on a later tick.
+
+## Disk space: map, duplicates, comparison
+
+The map (`ConvertTo-PcTreemap`, pure) is a squarified treemap of the folder on screen: leaves only,
+so blocks never overlap and each one's area is its share of the bytes; small pieces of a folder merge
+into one "other" block, at most 300 blocks. A click on a block pushes the chain of folders down to it
+onto the trail, as a row click does.
+
+Duplicates (`Find-PcDuplicateFiles`, C#, read only) look in the folder on screen at files of 1 MB or
+more: same size, then a hash of the first and last 64 KB, then SHA-256 of the whole file only where
+the partial hashes match. Junctions and symlinks are not followed; OneDrive files kept only online
+(offline or recall attributes) are counted apart and never opened, since reading them would download
+them; two names of one file (hard links, by volume and file id) are not copies. Files are opened with
+full sharing and checked again (id, size, attributes) before reading. Cancel is honored between files
+and inside a long hash. The page only offers "Show", which selects a copy in Explorer.
+
+Comparison: after a reading the person clicked, the job reads the snapshot saved last time for that
+root, saves the new one (top two levels, at most 5,000 folders, administrator only and only in a
+trusted data folder, never a cancelled reading; the one before is kept as `.previous`) and compares
+the two folder by folder. Opening the page writes nothing.
+
+## Windows Update on Update programs
+
+The search (on the Search click only) also asks Windows Update through the Windows Update Agent,
+with the PC's own server selection (Windows Update or the organization's WSUS), for software updates
+that aren't installed, hidden or optional previews (`BrowseOnly=0` in the criteria and checked again).
+Feature upgrades (the Upgrades category), drivers (their own page) and updates that may ask a question
+while installing are left out; nothing is searched while updates are paused in Settings. The cards
+list with winget's and are filtered by source (`Data.Kind`). Installing searches again (COM objects
+can't cross runspaces) and installs only the ticked UpdateIDs that still pass the same filter; a
+batch Windows refuses (busy, a restart pending) is reported per update instead of failing the job,
+an update that needs exclusive handling goes in a batch of its own, and if a winget installer started
+a restart, Windows updates wait. A restore point is attempted right before installing, only when
+something is about to be installed. The confirmation says license terms are accepted and that it can
+take long with PitCrew busy. Store apps are left to the Store: a button opens
+`ms-windows-store://downloadsandupdates` through `explorer.exe` (not when PitCrew runs under another
+account), so no Store terms are accepted on anyone's behalf.
+
+## Weekly cleanup
+
+The one thing PitCrew does without a click at the time, so it is narrow and off until the person
+turns it on (a box on the Cleanup page, with its own confirmation). It deletes temp files older
+than a day through the same `Invoke-PcCleanup` as the page, and nothing else.
+
+**Never elevated as the person.** A process elevated as the signed-in account takes its
+environment, HKCU and known folders from that account, and any program of the account can change
+those without administrator rights: the module folder PowerShell loads from (Documents comes first
+in `PSModulePath`), the `TEMP` folder `Add-Type` compiles into, a `COR_PROFILER` DLL the CLR loads.
+A weekly task like that would be a silent way to administrator. So `src/Modules/Schedule.ps1`
+registers two kinds of task in Task Scheduler's `\PitCrew` folder, every Sunday at noon or at the
+next start when the PC was off (`StartWhenAvailable`), one run at a time, at most 30 minutes:
+
+| Task | Runs as | Cleans |
+|---|---|---|
+| `Weekly cleanup (Windows)` | SYSTEM (`S-1-5-18`, service-account logon, highest), whose environment and profile only administrators can change | Windows' Temp folder |
+| `Weekly cleanup (<SID>)`, one per account that turned it on | that account, interactive token (only while signed in, no password stored), **limited** | its own Temp folder, which it can empty itself anyway |
+
+Both run Windows PowerShell from System32, started in System32, with the same fixed arguments:
+`PitCrew.ps1 -ScheduledCleanup`. The run decides what to clean from the account it runs as
+(`Get-PcScheduledRunPart`): SYSTEM cleans Windows' Temp, a person without administrator rights
+their own, and a person with administrator rights (what the first version's single task did) is
+refused. It exits 0 when it cleaned, 1 when a folder failed and 3 when it skipped; Task Scheduler
+keeps that as the last result, which the card shows (`LastOutcome`, with the current blocker as the
+likely reason for a skip).
+
+**Code and data.** It can be turned on only from the installed copy (`Program Files\PitCrew`, from
+the known folder), only when that folder, `PitCrew.ps1` and every folder and script under `src`
+pass `Test-PcPathTrusted` with no links (`Get-PcScheduleCodeBlocker`), the data folder is trusted,
+PitCrew runs as administrator, and the account it runs as is confirmed to be the one signed in to
+the desktop (not being able to tell refuses too). `-ScheduledCleanup` makes the code check before
+it loads anything else of PitCrew: it resets `PSModulePath`, reads `src\Core\Context.ps1` (where
+the check lives), checks, and only then loads the rest. `PitCrew.ps1` and `Context.ps1` themselves
+run before the check, so they are only as safe as the program folder's permissions, which the check
+then confirms for everything else; Program Files lets only administrators change them. As SYSTEM
+the run also checks the data folder again before deleting anything.
+
+**Task Scheduler's folder and permissions.** Any signed-in account may create folders at the top
+of Task Scheduler (its descriptor gives Authenticated Users write, inherited by what is made
+inside), so one may make `\PitCrew` first, own it, and leave itself a right that a task put there
+would inherit. Before registering, `Use-PcScheduleFolder` reads the folder's owner and permissions:
+if it isn't owned by Administrators or SYSTEM, or gives anyone else a right to change it, its weekly
+cleanup tasks are deleted and the folder, once empty, is deleted and made again with
+`O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;AU)`; a folder holding anything else is
+refused. Each task is created (never updated) through COM `RegisterTaskDefinition` with its own
+protected descriptor: `O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;AU)` for SYSTEM's, the same plus read
+and run (`0x1200a9`) for the account on its own task. Everything is then read back and compared
+(`Test-PcScheduleTaskOurs`): one program, path, arguments, account (as a SID: Task Scheduler gives
+names back in the language of Windows), logon, run level, owner, and no allow entry giving anyone
+else more than that. A task that doesn't come back that way is deleted, with every task of the same
+call, and turning it on fails. The card uses the same comparison: `On` only when this account's
+two tasks are there, PitCrew's own and enabled; `Ours` false when a weekly cleanup task there isn't
+exactly PitCrew's.
+
+Turning it off removes every weekly cleanup task (Windows', every account's, the first version's)
+and then the folder if nothing else is in it; uninstalling does the same through the same function
+and says so if it fails. Only `Register-PcScheduleTasks` and `Unregister-PcScheduleTasks` change
+Task Scheduler, and both refuse under the test registry redirect. The logic they run takes the Task
+Scheduler object as a parameter, so the tests run it against one kept in memory; the rules are
+checked over a fake installed folder in the test data.
+
+What remains: `PitCrew.ps1` and `Context.ps1` run before the check, as said above. Inside the
+SYSTEM task, `Add-Type` compiles in SYSTEM's temp folder (its profile's, `C:\Windows\Temp` or
+`C:\Windows\SystemTemp`, depending on Windows); other accounts can't change SYSTEM's files in any of
+them, and in `C:\Windows\Temp`, by default, they can create files but not list the folder to learn
+the random names. The window itself still runs elevated as the person after a UAC prompt, with that
+account's environment (`TEMP`, `COR_PROFILER`), as any program elevated through UAC does; the
+`PSModulePath` reset covers the module folder only.
 
 ## Installer
 

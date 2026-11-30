@@ -12,34 +12,72 @@ $script:PcCleanupTargets = @(
     [pscustomobject]@{ Id = 'minidumps'; TextKey = 'cleanup.minidumps'; NeedsAdmin = $true; PerUser = $false }
 )
 
+function Get-PcProfileFolder([string]$Sid) {
+    # The account's profile folder as Windows keeps it in HKLM, which only administrators change;
+    # $null when there is no such entry. The value is REG_EXPAND_SZ, read raw: expanding it in this
+    # process would use the account's own environment. Only %SystemDrive% and %SystemRoot% are
+    # expanded, from Windows' own folder; any other variable gives $null.
+    if ($Sid -notmatch '^S-1-[0-9]+(-[0-9]+)+$') { return $null }
+    $raw = $null
+    try {
+        $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid")
+        if ($key) {
+            try { $raw = [string]$key.GetValue('ProfileImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+            finally { $key.Close() }
+        }
+    } catch { return $null }
+    if (-not $raw) { return $null }
+    $windows = [Environment]::GetFolderPath('Windows')
+    $path = $raw -ireplace '%SystemDrive%', [IO.Path]::GetPathRoot($windows).TrimEnd('\') -ireplace '%SystemRoot%', $windows
+    if ($path.Contains('%') -or -not [IO.Path]::IsPathRooted($path)) { return $null }
+    $path
+}
+
+function Get-PcUserLocalAppData {
+    # The account's AppData\Local, or $null. As administrator, from its profile folder in HKLM: the
+    # known folder follows HKCU\...\User Shell Folders, which the account itself can point anywhere
+    # (C:\, ProgramData) without administrator rights, and cleanup there would delete as
+    # administrator. Without administrator rights, the known folder: cleanup can then only delete
+    # what the account could delete anyway.
+    if (Test-PcAdmin) {
+        $profileDir = Get-PcProfileFolder (Get-PcCurrentUserSid)
+        if (-not $profileDir) { return $null }
+        return [IO.Path]::Combine($profileDir, 'AppData\Local')
+    }
+    [Environment]::GetFolderPath('LocalApplicationData')
+}
+
 function Get-PcCleanupFolders([string]$Id) {
-    # Known-folder API only: TEMP, windir and friends are environment variables a process of the
-    # same user can redirect, and cleanup deletes as administrator
+    # Never from environment variables (TEMP, windir...), which the account sets for its own
+    # processes, the elevated one included. Windows' folder comes from Windows itself, ProgramData
+    # from HKLM and the account's own folders from Get-PcUserLocalAppData. Each one is then checked
+    # to be a real folder exactly where it is named (Remove-PcOldFiles).
     $windows = [Environment]::GetFolderPath('Windows')
     $programData = [Environment]::GetFolderPath('CommonApplicationData')
-    $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
+    $localAppData = Get-PcUserLocalAppData
     switch ($Id) {
-        'user-temp'     { Join-Path $localAppData 'Temp' }
+        'user-temp'     { if ($localAppData) { Join-Path $localAppData 'Temp' } }
         'windows-temp'  { Join-Path $windows 'Temp' }
         'wu-cache'      { Join-Path $windows 'SoftwareDistribution\Download' }
         'error-reports' {
             Join-Path $programData 'Microsoft\Windows\WER\ReportArchive'
             Join-Path $programData 'Microsoft\Windows\WER\ReportQueue'
-            Join-Path $localAppData 'Microsoft\Windows\WER\ReportArchive'
-            Join-Path $localAppData 'Microsoft\Windows\WER\ReportQueue'
+            if ($localAppData) {
+                Join-Path $localAppData 'Microsoft\Windows\WER\ReportArchive'
+                Join-Path $localAppData 'Microsoft\Windows\WER\ReportQueue'
+            }
         }
         'minidumps'     { Join-Path $windows 'Minidump' }
     }
 }
 
-function Test-PcCleanupRoot([string]$Folder) {
-    # A root must be a real folder exactly where it is named: not a junction, and not resolving
-    # anywhere else, otherwise the whole cleanup would move with it
-    $item = Get-Item -LiteralPath $Folder -Force -ErrorAction SilentlyContinue
-    if (-not $item -or -not $item.PSIsContainer) { return $false }
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
-    $final = [PitCrew.SafeDelete]::FinalPath($Folder)
-    return [bool]($final -and $final.TrimEnd('\') -ieq $item.FullName.TrimEnd('\'))
+function Open-PcCleanupRoot([string]$Folder) {
+    # The folder held open with its real path ($root.Path; Dispose() lets go), or $null when it
+    # isn't a real folder exactly where it is named (a junction, or a link anywhere on the way,
+    # would move the whole cleanup with it). Checked once, on one handle: the path it gives is the
+    # one walked and the one every deletion is checked against, and while it is held nobody can
+    # rename the folder or swap it for a junction (SafeDelete.OpenRoot).
+    [PitCrew.SafeDelete]::OpenRoot($Folder)
 }
 
 function Test-PcRebootPending {
@@ -84,8 +122,8 @@ namespace PitCrew {
     // first (the last component never followed if it is a link), its real location is checked
     // against the root, and that exact object is deleted.
     public static class SafeDelete {
-        const uint DELETE = 0x00010000, READ_ATTRIBUTES = 0x80, SHARE_ALL = 7, OPEN_EXISTING = 3;
-        const uint BACKUP_SEMANTICS = 0x02000000, OPEN_REPARSE_POINT = 0x00200000, ATTR_REPARSE = 0x400;
+        const uint DELETE = 0x00010000, READ_ATTRIBUTES = 0x80, LIST_DIRECTORY = 0x1, SHARE_ALL = 7, SHARE_READ_WRITE = 3, OPEN_EXISTING = 3;
+        const uint BACKUP_SEMANTICS = 0x02000000, OPEN_REPARSE_POINT = 0x00200000, ATTR_REPARSE = 0x400, ATTR_DIRECTORY = 0x10;
         // BY_HANDLE_FILE_INFORMATION: FILETIMEs are 4-byte aligned there, hence Pack = 4
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         struct FileInfo { public uint Attributes; public long Created, Accessed, Written; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
@@ -110,11 +148,37 @@ namespace PitCrew {
             return p;
         }
 
-        // The real, link-resolved path of a folder (used once for each cleanup root)
+        // The real, link-resolved path of a folder
         public static string FinalPath(string path) {
             using (var h = CreateFileW(path, READ_ATTRIBUTES, SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, BACKUP_SEMANTICS, IntPtr.Zero)) {
                 return h.IsInvalid ? null : Final(h);
             }
+        }
+
+        // A cleanup root, held open while its cleanup runs. Without FILE_SHARE_DELETE, so while it
+        // is held nobody can rename it or delete it to put a junction in its place. Opened for
+        // listing too: a handle that only reads attributes takes no part in sharing checks.
+        public sealed class HeldRoot : IDisposable {
+            readonly SafeFileHandle handle;
+            public readonly string Path;
+            internal HeldRoot(SafeFileHandle h, string path) { handle = h; Path = path; }
+            public void Dispose() { handle.Dispose(); }
+        }
+
+        // Null unless path names a real folder (not a link) whose real location is path itself, as
+        // read from the same handle that is then held: a link on the way would make them differ,
+        // and there is no second lookup for a swap to slip in between. Also null when something
+        // else holds the folder open in a way that won't share (it is skipped, not cleaned).
+        public static HeldRoot OpenRoot(string path) {
+            string expected;
+            try { expected = System.IO.Path.GetFullPath(path).TrimEnd('\\'); } catch { return null; }
+            SafeFileHandle h = CreateFileW(path, READ_ATTRIBUTES | LIST_DIRECTORY, SHARE_READ_WRITE, IntPtr.Zero, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, IntPtr.Zero);
+            if (h.IsInvalid) { h.Dispose(); return null; }
+            FileInfo info;
+            string real = null;
+            if (GetFileInformationByHandle(h, out info) && (info.Attributes & ATTR_REPARSE) == 0 && (info.Attributes & ATTR_DIRECTORY) != 0) real = Final(h);
+            if (real == null || !string.Equals(real.TrimEnd('\\'), expected, StringComparison.OrdinalIgnoreCase)) { h.Dispose(); return null; }
+            return new HeldRoot(h, real.TrimEnd('\\'));
         }
 
         // True when deleted. False when it is a link, lies outside the root, is in use or the
@@ -142,23 +206,31 @@ namespace PitCrew {
 }
 
 function Remove-PcOldFiles([string]$Folder, [int]$MinAgeHours = 24) {
+    $root = Open-PcCleanupRoot $Folder
+    if (-not $root) {
+        if (Test-Path -LiteralPath $Folder) { Write-PcLog "Cleanup skipped $Folder : not a plain folder where expected, or held by another program" 'Warn' }
+        return [pscustomobject]@{ FreedBytes = [int64]0; InUse = 0 }
+    }
+    try { return Remove-PcOldFilesUnder $root.Path $MinAgeHours }
+    finally { $root.Dispose() }
+}
+
+function Remove-PcOldFilesUnder([string]$RootFinal, [int]$MinAgeHours = 24) {
+    # Only through Remove-PcOldFiles: $RootFinal is the real path it read from the handle it holds.
+    # The walk starts there and every deletion is checked against that same string, never a path
+    # looked up again (a lookup made after a swap would point the whole cleanup at C:\).
     $freed = [int64]0
     $failed = 0
-    if (-not (Test-PcCleanupRoot $Folder)) {
-        if (Test-Path -LiteralPath $Folder) { Write-PcLog "Cleanup skipped $Folder : not a plain folder where expected" 'Warn' }
-        return [pscustomobject]@{ FreedBytes = $freed; InUse = $failed }
-    }
-    $root = [PitCrew.SafeDelete]::FinalPath($Folder)
-    foreach ($file in @(Get-PcOldFiles $Folder $MinAgeHours)) {
-        if ([PitCrew.SafeDelete]::Delete($file.FullName, $root)) { $freed += $file.Length }
+    foreach ($file in @(Get-PcOldFiles $RootFinal $MinAgeHours)) {
+        if ([PitCrew.SafeDelete]::Delete($file.FullName, $RootFinal)) { $freed += $file.Length }
         else { $failed++ }    # in use (goes away later), or no longer where it was listed
     }
     # Folders left empty, deepest first, only if untouched for the same period; a folder that
     # still has anything in it simply isn't deleted
     $limit = (Get-Date).AddHours(-$MinAgeHours)
-    Get-PcFolderTree $Folder | Where-Object { $_.PSIsContainer -and $_.LastWriteTime -lt $limit } |
+    Get-PcFolderTree $RootFinal | Where-Object { $_.PSIsContainer -and $_.LastWriteTime -lt $limit } |
         Sort-Object { $_.FullName.Length } -Descending |
-        ForEach-Object { [void][PitCrew.SafeDelete]::Delete($_.FullName, $root) }
+        ForEach-Object { [void][PitCrew.SafeDelete]::Delete($_.FullName, $RootFinal) }
     return [pscustomobject]@{ FreedBytes = $freed; InUse = $failed }
 }
 
