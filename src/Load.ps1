@@ -27,6 +27,7 @@ $script:PcSourceFiles = @(
     'Modules\Health.ps1'
     'Modules\GameMode.ps1'
     'Modules\Programs.ps1'
+    'Modules\Schedule.ps1'
 )
 
 foreach ($pcFile in $script:PcSourceFiles) {

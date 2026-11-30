@@ -18,6 +18,11 @@
 .PARAMETER Language
     Interface language, e.g. en, pt-BR, es. Defaults to the Windows language.
 
+.PARAMETER ScheduledCleanup
+    What the weekly cleanup task runs, once the person turns it on in the Cleanup page: deletes temp
+    files older than a day. Does nothing unless this is the installed copy in a folder only
+    administrators can change.
+
 .PARAMETER NoRestorePoint
     Test mode for Windows Sandbox and VMs, which can't create restore points. Changes are still
     recorded in the undo journal. Don't use it on a real PC.
@@ -32,6 +37,7 @@ param(
     [Parameter(ParameterSetName = 'List')][switch]$List,
     [Parameter(ParameterSetName = 'Apply')][string[]]$Apply,
     [Parameter(ParameterSetName = 'Undo')][string[]]$Undo,
+    [Parameter(ParameterSetName = 'Scheduled')][switch]$ScheduledCleanup,
     [string]$Language,
     [switch]$NoRestorePoint,
     # Set by the relaunch below so a refused UAC prompt doesn't loop
@@ -79,6 +85,13 @@ if ($List) {
         }
     } | Format-Table -AutoSize
     return
+}
+
+if ($ScheduledCleanup) {
+    # Started by the weekly task; it checks again where it runs from before deleting anything
+    $run = Invoke-PcScheduledCleanup -Root $PSScriptRoot
+    if (-not $run.Ran) { exit 3 }
+    exit $(if (@($run.Results | Where-Object Error).Count -gt 0) { 1 } else { 0 })
 }
 
 if ($Apply -or $Undo) {

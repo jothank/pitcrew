@@ -366,6 +366,21 @@ function Uninstall-PcSetup {
         try { Move-PcSetupFolder $dir $old } catch { throw (Get-PcText 'setup.inUse') }
     }
 
+    # The weekly cleanup (Cleanup page, src\Modules\Schedule.ps1) runs this copy: without it the task
+    # would only fail every week. Same path and name as there; tests never reach a real task.
+    if (-not $testMode) {
+        try {
+            if (Get-ScheduledTask -TaskPath '\PitCrew\' -TaskName 'Weekly cleanup' -ErrorAction SilentlyContinue) {
+                Unregister-ScheduledTask -TaskPath '\PitCrew\' -TaskName 'Weekly cleanup' -Confirm:$false -ErrorAction Stop
+            }
+            # The folder in Task Scheduler too, only when nothing else is in it
+            $scheduler = New-Object -ComObject Schedule.Service
+            $scheduler.Connect()
+            $folder = $scheduler.GetFolder('\PitCrew')
+            if ($folder.GetTasks(1).Count -eq 0 -and $folder.GetFolders(0).Count -eq 0) { $scheduler.GetFolder('\').DeleteFolder('PitCrew', 0) }
+        } catch { }
+    }
+
     # Only shortcuts that open this copy. One that can't be read or deleted stays behind rather than
     # stop the removal halfway, with the Settings entry pointing at files already gone.
     $shell = New-Object -ComObject WScript.Shell
