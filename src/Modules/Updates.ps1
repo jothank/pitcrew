@@ -1,0 +1,231 @@
+﻿# Program updates through winget, Microsoft's package manager. PitCrew downloads nothing itself:
+# winget fetches each installer from the address in its catalog and checks the file's hash before
+# running it. Asking winget what can be updated goes online (its catalog), so it only happens when
+# the user clicks Search, never when the page opens.
+#
+# winget has no structured output for "upgrade" yet, so the table it prints is read by column
+# position (the column titles change with the Windows language). ConvertFrom-PcWingetTable does
+# that without running anything, so the tests can feed it saved output.
+
+# Only the community catalog: the Store keeps its own apps up to date, and its source asks for an
+# agreement PitCrew would otherwise accept on the user's behalf
+$script:PcWingetSource = 'winget'
+# winget updating itself ends the winget process that is running the batch, so it goes last
+$script:PcWingetSelfId = 'Microsoft.AppInstaller'
+
+# winget's documented return codes (doc/windows/package-manager/winget/returnCodes.md in
+# microsoft/winget-cli), grouped by what the user should be told
+$script:PcWingetResults = @{
+    0x8A150109 = 'restartToFinish'; 0x8A15010B = 'restartToFinish'
+    0x8A15002B = 'upToDate'; 0x8A15004F = 'upToDate'; 0x8A15010E = 'upToDate'
+    0x8A150101 = 'inUse'; 0x8A150103 = 'inUse'; 0x8A150111 = 'inUse'
+    0x8A15010A = 'restartFirst'
+    0x8A150102 = 'busy'
+    0x8A150107 = 'noNetwork'
+    0x8A150105 = 'diskFull'
+    0x8A15010F = 'blocked'; 0x8A15003A = 'blocked'
+    0x8A15010C = 'cancelled'
+    0x8A150068 = 'pinned'
+    0x8A15008E = 'otherTechnology'; 0x8A150114 = 'otherTechnology'
+    0x8A150011 = 'hashMismatch'
+    0x8A150014 = 'notFound'
+}
+
+function ConvertTo-PcUInt32($Value) {
+    # Exit codes arrive as signed 32-bit numbers, and Windows PowerShell reads a literal such as
+    # 0x8A15002B as a negative one too: both sides are compared in their unsigned form
+    $v = [int64]$Value
+    if ($v -lt 0) { $v += 4294967296 }
+    return [uint32]$v
+}
+
+function Get-PcWingetResult([int64]$ExitCode) {
+    if ($ExitCode -eq 0) { return 'updated' }
+    $code = ConvertTo-PcUInt32 $ExitCode
+    foreach ($k in $script:PcWingetResults.Keys) { if ((ConvertTo-PcUInt32 $k) -eq $code) { return $script:PcWingetResults[$k] } }
+    return 'failed'
+}
+
+function Test-PcWingetId([string]$Id) {
+    # Ids look like Publisher.Name, with digits, dots, dashes, underscores and plus signs
+    # (Microsoft.VCRedist.2015+.x86). Anything else never reaches a command line.
+    return $Id -match '^[\p{L}\p{N}][\p{L}\p{N}._+-]*$' -and $Id.Length -le 128
+}
+
+function Get-PcWingetPath {
+    $cmd = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd) { throw (Get-PcText 'updates.noWinget') }
+    return $cmd.Source
+}
+
+function Invoke-PcWinget {
+    # Runs winget hidden and reads what it prints as UTF-8, its own encoding, whatever code page the
+    # console uses. Tests replace this function.
+    param([Parameter(Mandatory)][string[]]$Arguments, [int]$TimeoutSec = 0)
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = Get-PcWingetPath
+    $psi.Arguments = ($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.CreateNoWindow = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($psi)
+    try {
+        $read = $p.StandardOutput.ReadToEndAsync()
+        if ($TimeoutSec -gt 0) {
+            if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+                # Only for read-only calls: nothing is being installed
+                try { $p.Kill() } catch { }
+                throw (Get-PcText 'updates.timeout')
+            }
+        } else { $p.WaitForExit() }
+        [pscustomobject]@{ ExitCode = $p.ExitCode; Output = $read.Result }
+    } finally { $p.Dispose() }
+}
+
+# --- Reading the table ----------------------------------------------------------------------------
+
+function Get-PcCellWidth([string]$Text, [int]$Index) {
+    # How many terminal cells the character at $Index takes: CJK and full-width forms take two,
+    # combining marks none. winget pads its columns by cells, not by characters.
+    $c = [int]$Text[$Index]
+    if ([char]::IsHighSurrogate($Text[$Index])) { return 2 }
+    if ([char]::IsLowSurrogate($Text[$Index])) { return 0 }
+    if ($c -ge 0x0300 -and $c -le 0x036F) { return 0 }
+    if (($c -ge 0x1100 -and $c -le 0x115F) -or ($c -ge 0x2E80 -and $c -le 0x303E) -or ($c -ge 0x3041 -and $c -le 0x33FF) -or
+        ($c -ge 0x3400 -and $c -le 0x4DBF) -or ($c -ge 0x4E00 -and $c -le 0x9FFF) -or ($c -ge 0xA000 -and $c -le 0xA4CF) -or
+        ($c -ge 0xAC00 -and $c -le 0xD7A3) -or ($c -ge 0xF900 -and $c -le 0xFAFF) -or ($c -ge 0xFE30 -and $c -le 0xFE4F) -or
+        ($c -ge 0xFF00 -and $c -le 0xFF60) -or ($c -ge 0xFFE0 -and $c -le 0xFFE6)) { return 2 }
+    return 1
+}
+
+function ConvertTo-PcCells([string]$Line) {
+    # The line as one entry per cell: the character that starts there, or "`0" for the second half
+    # of a wide one (not blank, so a column can't seem to start in the middle of a CJK word).
+    # Index = cell.
+    $cells = New-Object System.Collections.Generic.List[string]
+    for ($i = 0; $i -lt $Line.Length; $i++) {
+        $w = Get-PcCellWidth $Line $i
+        if ($w -eq 0) {
+            if ($cells.Count -gt 0) { $cells[$cells.Count - 1] += $Line[$i] }
+            continue
+        }
+        $ch = [string]$Line[$i]
+        if ([char]::IsHighSurrogate($Line[$i]) -and $i + 1 -lt $Line.Length) { $ch += $Line[$i + 1]; $i++ }
+        $cells.Add($ch)
+        for ($k = 1; $k -lt $w; $k++) { $cells.Add("`0") }
+    }
+    return , $cells
+}
+
+function Get-PcCellText($Cells, [int]$From, [int]$To) {
+    if ($From -ge $Cells.Count) { return '' }
+    $end = [Math]::Min($To, $Cells.Count)
+    return (-join $Cells[$From..($end - 1)]).Replace("`0", '').Trim()
+}
+
+function Test-PcCellBlank($Cells, [int]$At) { $At -ge $Cells.Count -or [string]::IsNullOrWhiteSpace($Cells[$At]) }
+
+function ConvertFrom-PcWingetTable([string]$Text) {
+    # The packages in the first table winget prints: Name, Id, Version, Available and, usually,
+    # Source. Returns $null when there is no table at all (nothing to update, or a message).
+    $lines = @($Text -split "`n" | ForEach-Object {
+            # A progress spinner rewrites the line with carriage returns: keep what was written last
+            $l = $_.TrimEnd("`r")
+            $cut = $l.LastIndexOf("`r")
+            if ($cut -ge 0) { $l = $l.Substring($cut + 1) }
+            $l
+        })
+    $sep = -1
+    for ($i = 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*-{3,}\s*$') { $sep = $i; break } }
+    if ($sep -lt 0) { return $null }
+
+    $header = ConvertTo-PcCells $lines[$sep - 1]
+    # Column candidates: where a word of the header starts
+    $starts = @(for ($c = 0; $c -lt $header.Count; $c++) {
+            if (-not (Test-PcCellBlank $header $c) -and ($c -eq 0 -or (Test-PcCellBlank $header ($c - 1)))) { $c }
+        })
+    if ($starts.Count -lt 4) { throw "winget: unexpected table header" }
+
+    # Where a value starts in a line: a header candidate with a blank cell before it and text on it
+    $startsIn = {
+        param($Cells)
+        @($starts | Where-Object { $_ -eq 0 -or ((Test-PcCellBlank $Cells ($_ - 1)) -and -not (Test-PcCellBlank $Cells $_)) })
+    }
+    # The rows: up to the first blank line, each with values starting under at least four column
+    # titles. The footer ("19 upgrades available.") and other messages don't line up like that.
+    $rows = New-Object System.Collections.Generic.List[object]
+    $hits = New-Object System.Collections.Generic.List[object]
+    for ($i = $sep + 1; $i -lt $lines.Count; $i++) {
+        if (-not $lines[$i].Trim()) { break }
+        $cells = ConvertTo-PcCells $lines[$i]
+        $found = @(& $startsIn $cells)
+        if ($found.Count -lt 4) { continue }
+        $rows.Add($cells)
+        $hits.Add($found)
+    }
+    if ($rows.Count -eq 0) { return @() }
+
+    # A real column starts under a title in every row. A title of two words ("Versão disponível")
+    # gives a candidate that some row doesn't line up with, and it is dropped.
+    $columns = @($starts | Where-Object { $c = $_; @($hits | Where-Object { $_ -notcontains $c }).Count -eq 0 })
+    if (@(4, 5) -notcontains $columns.Count) { throw "winget: could not tell the table's columns apart ($($columns.Count))" }
+
+    foreach ($cells in $rows) {
+        $values = @(for ($k = 0; $k -lt $columns.Count; $k++) {
+                $to = if ($k + 1 -lt $columns.Count) { $columns[$k + 1] } else { [int]::MaxValue }
+                Get-PcCellText $cells $columns[$k] $to
+            })
+        $id = $values[1]
+        [pscustomobject]@{
+            Name      = $values[0]
+            Id        = $id
+            Version   = $values[2]
+            Available = $values[3]
+            Source    = $(if ($columns.Count -eq 5) { $values[4] } else { '' })
+            # A name or id cut short with an ellipsis can't be told to winget
+            Truncated = ($id.EndsWith([string][char]0x2026) -or -not (Test-PcWingetId $id))
+        }
+    }
+}
+
+# --- What can be updated, and updating it ---------------------------------------------------------
+
+function Get-PcProgramUpdates {
+    # Goes online through winget: only on the user's click
+    Assert-PcAppsAllowed
+    $r = Invoke-PcWinget -Arguments @('upgrade', '--source', $script:PcWingetSource, '--disable-interactivity') -TimeoutSec 300
+    $table = ConvertFrom-PcWingetTable $r.Output
+    if ($null -eq $table) {
+        # No table: nothing to update, or winget stopped with a message worth showing
+        if (@('updated', 'upToDate', 'notFound') -contains (Get-PcWingetResult $r.ExitCode)) { return @() }
+        $text = (@($r.Output -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^[-\\|/ ]+$' }) | Select-Object -Last 3) -join ' '
+        throw ('winget (0x{0:X8}): {1}' -f $r.ExitCode, $text)
+    }
+    @($table) | Where-Object { $_.Id } | Sort-Object { $_.Name.ToLowerInvariant() }
+}
+
+function Update-PcPrograms {
+    # Updates the given winget ids one by one; winget itself goes last. Returns one result each.
+    param([Parameter(Mandatory)][string[]]$Ids, $Sync, [hashtable]$Names = @{})
+    Assert-PcAppsAllowed
+    $ordered = @($Ids | Where-Object { $_ -ne $script:PcWingetSelfId }) + @($Ids | Where-Object { $_ -eq $script:PcWingetSelfId })
+    $i = 0
+    foreach ($id in $ordered) {
+        $i++
+        $name = if ($Names.ContainsKey($id)) { $Names[$id] } else { $id }
+        if (-not (Test-PcWingetId $id)) { [pscustomobject]@{ Id = $id; Name = $name; Result = 'failed'; ExitCode = $null }; continue }
+        if ($Sync) { $Sync.Status = Get-PcText 'updates.progress' -FormatArgs $i, $ordered.Count, $name }
+        try {
+            # The user agreed in PitCrew's confirmation, which says the licenses are accepted here
+            $r = Invoke-PcWinget -Arguments @('upgrade', '--id', $id, '--exact', '--source', $script:PcWingetSource, '--silent',
+                '--accept-package-agreements', '--disable-interactivity')
+            $result = Get-PcWingetResult $r.ExitCode
+            Write-PcLog ('Update {0}: {1} (0x{2:X8})' -f $id, $result, $r.ExitCode)
+            [pscustomobject]@{ Id = $id; Name = $name; Result = $result; ExitCode = $r.ExitCode }
+        } catch {
+            Write-PcLog "Update $id failed: $($_.Exception.Message)" 'Error'
+            [pscustomobject]@{ Id = $id; Name = $name; Result = 'failed'; ExitCode = $null; Error = $_.Exception.Message }
+        }
+    }
+}

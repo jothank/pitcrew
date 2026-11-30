@@ -101,6 +101,27 @@ Test-Page 'analysis area filter' { $Ui.StatusFilter.SelectedItem = @($Ui.StatusF
     Write-Host "    '$($Ui.StatusFilter.SelectedItem.Content)' shows $($visible.Count) of $($items.Count)"
     @($visible | Where-Object { $_.State -ne 'AreaCleanup' }).Count -eq 0
 }
+Test-Page 'security and privacy' { Show-PcPage 'security' } {
+    param($items)
+    foreach ($i in $items) { Write-Host "    [$($i.Tag)] $($i.Title): $($i.Badge) | $($i.Detail -replace "`n", ' | ')" }
+    $texts = @($items | ForEach-Object { $_.Title; $_.Badge; $_.Tag; $_.Detail })
+    $untranslated = @($texts | Where-Object { $_ -match '(^|\s)(security|state|nav)\.[a-zA-Z]' })
+    if ($untranslated) { Write-Host "    untranslated: $($untranslated -join ', ')" }
+    $items.Count -ge 10 -and $untranslated.Count -eq 0 -and @($items | Where-Object Selectable).Count -eq 0 -and (Get-DataFolderPrint) -eq $dataBefore
+}
+Test-Page 'updates page waits for a click' { Show-PcPage 'updates' } {
+    param($items)
+    # Searching goes online, so opening the page runs nothing
+    $items.Count -eq 0 -and -not $script:PcJob -and $Ui.EmptyText.Visibility -eq 'Visible' -and $Ui.EmptyText.Text -notlike 'updates.*' -and
+        $Ui.SecondaryAction.IsEnabled -and $Ui.FilterBar.Visibility -eq 'Collapsed'
+}
+Test-Page 'updates search (read only)' { Invoke-PcSearchUpdates } {
+    param($items)
+    foreach ($i in $items | Select-Object -First 8) { Write-Host "    $($i.Title) | $($i.Detail) | $($i.Meta)" }
+    Write-Host "    status '$($Ui.StatusText.Text)', $($items.Count) programs, ticked $(@($items | Where-Object IsSelected).Count)"
+    # Nothing comes ticked; with winget missing the page says so instead of a list
+    @($items | Where-Object IsSelected).Count -eq 0 -and ($items.Count -gt 0 -or $Ui.EmptyText.Visibility -eq 'Visible')
+}
 Test-Page 'leaving dashboard' { Show-PcPage 'maintenance' } { param($items) $Ui.DashboardPanel.Visibility -eq 'Collapsed' -and $Ui.AnalysisPanel.Visibility -eq 'Collapsed' }
 Test-Page 'cleanup' { Show-PcPage 'cleanup' } { param($items) $items.Count -eq @($script:PcCleanupTargets).Count }
 Test-Page 'apps' { Show-PcPage 'apps' } { param($items) $items.Count -eq @(Get-PcAppCatalog).Count }

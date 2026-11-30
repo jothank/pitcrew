@@ -41,7 +41,8 @@ what comes next. 🧩 = needs a new engine action type, 📋 = only content or U
 | ✅ | Dashboard: the PC at a glance, what PitCrew changed (before and now), totals from cleanup, apps, drivers and tweaks |
 | ✅ | Automatic analysis: recommendations from the tweak, cleanup, built-in apps and startup pages for the chosen profiles, reviewed and applied in one go |
 | 📋 | Pre-flight checks before applying: pending restart, third-party antivirus, BitLocker state, settings locked by policy |
-| 📋 | Update installed programs with `winget upgrade` (needs structured output, not the localized table) |
+| ✅ | Update installed programs with `winget upgrade` (the table is read by column position, whatever the language) |
+| ✅ | Security & privacy page: protections on or off, last Windows update, camera/microphone/location use, programs listening on the network (facts only) |
 
 ## Security follow-ups (from the second review)
 

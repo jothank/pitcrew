@@ -20,6 +20,8 @@ $script:PcSourceFiles = @(
     'Modules\Devices.ps1'
     'Modules\Dashboard.ps1'
     'Modules\Analysis.ps1'
+    'Modules\Updates.ps1'
+    'Modules\Security.ps1'
 )
 
 foreach ($pcFile in $script:PcSourceFiles) {

@@ -39,6 +39,8 @@ src/Core/Update.ps1         the new-version check: GitHub's list of releases, ve
 src/Core/Stats.ps1          the dashboard's running totals (stats.json next to the journal)
 src/Modules/Dashboard.ps1   the dashboard: PC summary, before and now from the journal, tiles
 src/Modules/Analysis.ps1    the automatic analysis: recommendations from the presets, and applying them in one go
+src/Modules/Updates.ps1     program updates through winget: reading its table, running the upgrades
+src/Modules/Security.ps1    security and privacy facts (protections, camera/mic/location use, listening ports)
 .github/workflows/build.yml tests and builds on GitHub Actions; signs PitCrew.exe for version tags (docs/SIGNING.md)
 .github/signpath/           copy of the SignPath artifact configuration (what gets signed, and its checks)
 ```
@@ -287,6 +289,59 @@ everything, with the same offer to turn System Protection on), tweaks through th
 app removal (through `Remove-PcAppxPackage`, which refuses to run under the test redirect), and
 startup entries turned off the way Task Manager does. One area failing doesn't stop the others;
 the cards that went through are marked Done in place.
+
+## Program updates
+
+`src/Modules/Updates.ps1` lists and updates installed programs through winget, Microsoft's package
+manager. PitCrew downloads nothing itself: winget fetches each installer from the address in its
+catalog and checks the file's hash before running it. Asking winget what can be updated goes
+online, so the page never does it on its own: only the Search button does, and nothing comes
+ticked. Only the community catalog (`--source winget`) is used: the Store keeps its own apps up to
+date, and its source asks for an agreement PitCrew would otherwise accept for the user.
+
+winget 1.29 has no structured output for `upgrade`, and its column titles follow the Windows
+language, so `ConvertFrom-PcWingetTable` reads the table by position. It finds the dashed line under
+the titles, takes the start of each title word as a candidate column, and keeps only the
+candidates where every row has a value starting right after a blank: a two-word title
+("Versão disponível") gives a candidate some row doesn't line up with, and it is dropped. Rows are
+measured in terminal cells, not characters (a CJK character takes two, as winget pads them), so a
+Chinese program name doesn't shift the columns after it. The table ends at the first blank line;
+the footer ("19 upgrades available.") doesn't line up under four titles and is left out, and so is
+the second table of packages that need explicit targeting. winget's output is read as UTF-8
+whatever the console code page. An id winget cut short with an ellipsis, or with characters an id
+can't have, is shown but can't be ticked, and never reaches a command line.
+
+Each ticked program is updated with `winget upgrade --id <id> --exact --source winget --silent
+--accept-package-agreements --disable-interactivity`; the confirmation says the license terms of
+the new versions are accepted. winget itself (`Microsoft.AppInstaller`) goes last, since updating it
+ends the winget process running the batch. Exit codes come from winget's documented list
+(`returnCodes.md` in microsoft/winget-cli) and are grouped into what the user should be told:
+updated, restart to finish, already up to date, close the program first, restart first, another
+install running, no internet, disk full, blocked by policy, cancelled, pinned, different installer
+technology, file didn't match its hash, not found, or failed with the code. Windows PowerShell reads
+a literal such as `0x8A15002B` as a negative number, so codes are compared in their unsigned form.
+
+## Security and privacy
+
+`src/Modules/Security.ps1` reads facts Windows already keeps, without going online or changing
+anything, and shows them without a score:
+
+- **Protections:** antivirus products registered with Windows Security (`root/SecurityCenter2`;
+  another product's on/off state is only reported in an undocumented form, so it isn't decoded)
+  and Microsoft Defender's own state (`Get-MpComputerStatus`, including passive mode); firewall per
+  network (`Get-NetFirewallProfile`); Secure Boot, UAC, memory integrity and Smart App Control from
+  their registry values; TPM (`Win32_Tpm`) and BitLocker (`Win32_EncryptableVolume`), which need
+  administrator rights and say so otherwise; and the newest installed update
+  (`Win32_QuickFixEngineering`), flagged after 45 days.
+- **Camera, microphone, location:** the records Settings > Privacy shows as recent activity
+  (`CapabilityAccessManager\ConsentStore` in the user's registry): each app's last start and stop,
+  "in use now" when it started and hasn't stopped. Desktop programs are named by their file
+  description. Read through `Resolve-PcRegistryPath`, so the tests supply their own records. They
+  belong to the account running PitCrew, and the page says so when that isn't the signed-in user.
+- **Network:** TCP ports waiting for connections (`Get-NetTCPConnection -State Listen`), grouped by
+  program with the services in it; bound to every address or to a network address means other
+  machines can reach it if the firewall lets them, and the page says that waiting on a port isn't
+  being open to the internet.
 
 ## New-version notice
 

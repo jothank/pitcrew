@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory)][string]$Out,
     [string]$Language = 'en',
-    [ValidateSet('dashboard', 'analysis', 'analysis-dialog', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
+    [ValidateSet('dashboard', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
         'apply-dialog', 'message-dialog', 'confirm-dialog')][string]$Page = 'performance',
     [int]$Width = 1120,
     [int]$Height = 760,
@@ -19,7 +19,9 @@ param(
     # Draw the new-version notice for this version (higher than the running one), e.g. 0.2.0
     [string]$NewerVersion,
     # The analysis page: run a (read-only) analysis with these profiles first; none = the page as it opens
-    [string[]]$Profiles = @()
+    [string[]]$Profiles = @(),
+    # The updates page: ask winget what can be updated first (read only, goes online)
+    [switch]$Search
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -58,6 +60,7 @@ if ($Page -eq 'analysis-dialog') {
     $Ui.Nav.SelectedItem = $Ui["Nav$((Get-Culture).TextInfo.ToTitleCase($Page))"]
     Wait-PcJob
     if ($AsAdmin) { Show-PcPage $Page; Wait-PcJob }
+    if ($Page -eq 'updates' -and $Search) { Invoke-PcSearchUpdates; Wait-PcJob }
     if ($Page -eq 'analysis' -and $Profiles) {
         # powershell -File passes "a,b" as one string
         $wanted = @($Profiles | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() })

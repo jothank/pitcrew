@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Update programs:** a new page that asks winget, Microsoft's package manager, which installed
+  programs have a newer version, and updates the ones you tick in one go, winget itself last.
+  PitCrew downloads nothing: winget fetches each installer from the publisher and checks the file.
+  Searching goes online, so it only happens when you click; nothing comes ticked. Each program's
+  result is explained (updated, restart to finish, close the program first, blocked by policy...).
+- **Security & privacy:** a new page with facts read from Windows: antivirus (and Microsoft
+  Defender's own state), firewall per network, Secure Boot, TPM, BitLocker, UAC, memory integrity,
+  Smart App Control, days since the last Windows update, which apps used the camera, microphone and
+  location and when, and which programs wait for network connections. No score, nothing changed.
+
 ## 0.1.4-beta (2026-11-06)
 
 - **Automatic analysis:** a new page, also opened from the dashboard. Pick one or more profiles

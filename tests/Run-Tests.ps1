@@ -678,6 +678,10 @@ try {
         foreach ($f in 'desktop', 'laptop') { $used += "dashboard.$f" }
         foreach ($s in $script:PcStartTypes.Keys) { $used += "dashboard.start.$s" }
         foreach ($u in 'history', 'none', 'reinstall', 'startup') { $used += "analysis.undo.$u" }
+        foreach ($p in 'updates', 'security') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($res in @($script:PcWingetResults.Values) + 'updated', 'failed' | Sort-Object -Unique) { $used += "updates.result.$res" }
+        foreach ($fw in 'Domain', 'Private', 'Public') { $used += "security.fw.$fw" }
+        foreach ($cap in $script:PcCapabilities) { $used += "security.cap.$cap" }
         foreach ($o in @($script:PcFilterOptions.Values | ForEach-Object { $_ }) | Sort-Object -Unique) { $used += "filter.$o" }
         foreach ($t in 'auto', 'light', 'dark') { $used += "theme.$t" }
         foreach ($r in 'safe', 'caution') { $used += "apps.risk.$r" }
@@ -1201,6 +1205,133 @@ try {
             foreach ($t in $recA, $recB) { if (Get-PcJournalEntry $t) { [void](Undo-PcTweak $t) } }
         }
         Assert-True ((${function:Set-PcStartupItemEnabled}).ToString() -match 'Invalid startup item id') 'the real startup switch is back'
+    }
+
+    Write-Host "`nProgram updates (winget)" -ForegroundColor Cyan
+
+    # Saved from a real "winget upgrade" (the column layout as winget prints it), shortened
+    $script:WingetSample = @(
+        'Name                                                         Id                           Version       Available     Source'
+        '----------------------------------------------------------------------------------------------------------------------------'
+        '@BIOS                                                        GIGABYTE.BIOS                4.24.0130.1   4.26.0930.1   winget'
+        'App Installer                                                Microsoft.AppInstaller       1.29.379.0    1.29.380      winget'
+        'Git                                                          Git.Git                      2.54.0        2.56.1        winget'
+        'Microsoft Visual C++ v14 Redistributable (x86) - 14.51.36247 Microsoft.VCRedist.2015+.x86 14.51.36247.0 14.52.37029.0 winget'
+        '4 upgrades available.') -join "`r`n"
+
+    Test-Case 'updates: the winget table is read by column position, in any language' {
+        $t = @(ConvertFrom-PcWingetTable $script:WingetSample)
+        Assert-Equal 4 $t.Count 'four programs, the footer left out'
+        $vc = $t | Where-Object Id -like '*VCRedist*'
+        Assert-Equal 'Microsoft Visual C++ v14 Redistributable (x86) - 14.51.36247|Microsoft.VCRedist.2015+.x86|14.51.36247.0|14.52.37029.0|winget' (
+            '{0}|{1}|{2}|{3}|{4}' -f $vc.Name, $vc.Id, $vc.Version, $vc.Available, $vc.Source) 'the widest row, columns touching'
+        # A title of two words, a Chinese name (two cells a character), an id winget cut short,
+        # a footer and a second table that needs explicit targeting
+        $pt = @(
+            'Nome                 Id                    Versão   Versão disponível Origem'
+            '------------------------------------------------------------------------------'
+            'Git                  Git.Git               2.54.0   2.56.1            winget'
+            ('{0}             Vendor.Chinese        1.0      1.1               winget' -f ([string][char]0x4E2D + [char]0x6587 + [char]0x8F6F + [char]0x4EF6))
+            ('Programa Comprido    Vendor.VeryLongIdent{0} 3.0      3.1               winget' -f [char]0x2026)
+            '3 atualizações disponíveis.'
+            ''
+            'Os pacotes a seguir exigem direcionamento explícito:'
+            'Nome   Id         Versão Disponível Origem'
+            '---------------------------------------------'
+            'Pinned Pin.App    1.0    2.0        winget') -join "`n"
+        $p = @(ConvertFrom-PcWingetTable $pt)
+        Assert-Equal 'Git.Git|Vendor.Chinese|Vendor.VeryLongIdent' ((($p | ForEach-Object Id) -join '|') -replace [char]0x2026, '') 'first table only'
+        Assert-Equal '1.1|winget' ('{0}|{1}' -f $p[1].Available, $p[1].Source) 'wide characters keep the columns aligned'
+        Assert-Equal 'False|False|True' (($p | ForEach-Object Truncated) -join '|') 'a cut id is marked, never sent to winget'
+        Assert-Equal $null (ConvertFrom-PcWingetTable 'No installed package found matching input criteria.') 'no table'
+        # Spinner lines rewritten with carriage returns keep what was written last
+        $spin = ConvertFrom-PcWingetTable ("  -`r  \`r" + $script:WingetSample)
+        Assert-Equal 4 @($spin).Count 'progress spinner ignored'
+    }
+
+    Test-Case 'updates: only valid ids reach winget, winget itself goes last, and every code is explained' {
+        Assert-Equal 'True|True|False|False|False' ((@('Microsoft.VCRedist.2015+.x86', 'Git.Git', 'a b', 'x"y', '--source=evil') | ForEach-Object { Test-PcWingetId $_ }) -join '|') 'ids'
+        Assert-Equal 'updated|upToDate|inUse|restartToFinish|failed' ((@(0, -1978335189, 0x8A150101, 2316632329, 12345) | ForEach-Object { Get-PcWingetResult $_ }) -join '|') 'signed, hex and unsigned codes alike'
+        $script:WingetCalls = New-Object System.Collections.Generic.List[string]
+        $script:WingetOutput = $script:WingetSample
+        $script:WingetExit = 0
+        $realInvoke = ${function:Invoke-PcWinget}
+        try {
+            function script:Invoke-PcWinget([string[]]$Arguments, [int]$TimeoutSec) {
+                $script:WingetCalls.Add(($Arguments -join ' '))
+                if ($Arguments[0] -eq 'upgrade' -and $Arguments -contains '--id') {
+                    $id = $Arguments[[array]::IndexOf($Arguments, '--id') + 1]
+                    $code = switch ($id) { 'Git.Git' { 0 } 'Busy.App' { -1978334975 } default { 0 } }
+                    return [pscustomobject]@{ ExitCode = $code; Output = '' }
+                }
+                [pscustomobject]@{ ExitCode = $script:WingetExit; Output = $script:WingetOutput }
+            }
+            $list = @(Get-PcProgramUpdates)
+            Assert-Equal '@BIOS|App Installer|Git|Microsoft Visual C++ v14 Redistributable (x86) - 14.51.36247' (($list | ForEach-Object Name) -join '|') 'sorted by name'
+            Assert-Equal 'upgrade --source winget --disable-interactivity' $script:WingetCalls[0] 'listing: community catalog only, no agreements accepted'
+            $script:WingetOutput = 'No installed package found matching input criteria.'; $script:WingetExit = -1978335212
+            Assert-Equal 0 @(Get-PcProgramUpdates).Count 'nothing to update is an empty list'
+            $script:WingetOutput = 'Failed when searching source: winget'; $script:WingetExit = -1978335217
+            $threw = $false
+            try { [void](Get-PcProgramUpdates) } catch { $threw = $_.Exception.Message -like '*searching source*' }
+            Assert-True $threw 'a winget error is shown, not taken for "up to date"'
+
+            $script:WingetCalls.Clear()
+            $r = @(Update-PcPrograms -Ids 'Microsoft.AppInstaller', 'Git.Git', 'bad id', 'Busy.App' -Names @{ 'Git.Git' = 'Git' })
+            Assert-Equal 'Git.Git|Busy.App|Microsoft.AppInstaller' (($script:WingetCalls | ForEach-Object { ($_ -split ' ')[2] }) -join '|') 'the bad id never ran; winget itself last'
+            Assert-Equal 'upgrade --id Git.Git --exact --source winget --silent --accept-package-agreements --disable-interactivity' $script:WingetCalls[0] 'exact id, community catalog, silent'
+            Assert-Equal 'Git:updated|bad id:failed|Busy.App:inUse|Microsoft.AppInstaller:updated' (($r | ForEach-Object { '{0}:{1}' -f $_.Name, $_.Result }) -join '|') 'one result each'
+        } finally { Set-Item -LiteralPath 'function:script:Invoke-PcWinget' -Value $realInvoke }
+    }
+
+    Write-Host "`nSecurity and privacy" -ForegroundColor Cyan
+
+    Test-Case 'security: camera, microphone and location show who used them and when, newest first' {
+        $base = "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"
+        $real = Resolve-PcRegistryPath $base
+        New-Item -Path "$real\Microsoft.WindowsCamera_8wekyb3d8bbwe" -Force | Out-Null
+        New-Item -Path "$real\NonPackaged\C:#Tools#meet.exe" -Force | Out-Null
+        New-Item -Path "$real\NonPackaged\C:#Tools#never.exe" -Force | Out-Null
+        Set-ItemProperty -LiteralPath $real -Name 'Value' -Value 'Allow'
+        $old = ([datetime]'2026-11-01T10:00:00').ToFileTime(); $older = ([datetime]'2026-10-01T10:00:00').ToFileTime()
+        New-ItemProperty -LiteralPath "$real\Microsoft.WindowsCamera_8wekyb3d8bbwe" -Name 'LastUsedTimeStart' -PropertyType QWord -Value $older | Out-Null
+        New-ItemProperty -LiteralPath "$real\Microsoft.WindowsCamera_8wekyb3d8bbwe" -Name 'LastUsedTimeStop' -PropertyType QWord -Value ($older + 600000000) | Out-Null
+        # Started and never stopped: in use now
+        New-ItemProperty -LiteralPath "$real\NonPackaged\C:#Tools#meet.exe" -Name 'LastUsedTimeStart' -PropertyType QWord -Value $old | Out-Null
+        New-ItemProperty -LiteralPath "$real\NonPackaged\C:#Tools#meet.exe" -Name 'LastUsedTimeStop' -PropertyType QWord -Value 0 | Out-Null
+        $u = Get-PcCapabilityUsage 'webcam'
+        Assert-Equal $true $u.Allowed 'apps allowed'
+        Assert-Equal 'meet.exe|Microsoft.WindowsCamera' (($u.Apps | ForEach-Object App) -join '|') 'never-used entry left out; newest first; names readable'
+        Assert-Equal 'True|False' (($u.Apps | ForEach-Object InUse) -join '|') 'in use now'
+        Assert-Equal 0 @((Get-PcCapabilityUsage 'microphone').Apps).Count 'nothing recorded, nothing listed'
+    }
+
+    Test-Case 'security: facts become cards that say what is on, off or unknown, never a score' {
+        $now = [datetime]'2026-11-29T12:00:00'
+        $facts = [pscustomobject]@{
+            IsAdmin = $false; OtherUser = $false
+            Antivirus = [pscustomobject]@{ Products = @('Windows Defender', 'Other AV'); Defender = [pscustomobject]@{ RealTime = $false; Mode = 'Passive Mode'; SignatureAge = 1 } }
+            Firewall = @([pscustomobject]@{ Profile = 'Domain'; Enabled = $true }, [pscustomobject]@{ Profile = 'Public'; Enabled = $false })
+            SecureBoot = 0; Tpm = $null; Encryption = $null; Uac = 1; MemoryIntegrity = $null; SmartAppControl = 2
+            LastUpdate = [datetime]'2026-09-01'
+            Capabilities = @([pscustomobject]@{ Capability = 'microphone'; Allowed = $false; Apps = @() })
+            Listening = @(
+                [pscustomobject]@{ Process = 'svchost'; ProcessId = 1; Services = @('RpcSs'); Network = @(135); Local = @() }
+                [pscustomobject]@{ Process = 'helper'; ProcessId = 2; Services = @(); Network = @(); Local = @(5000) })
+        }
+        $cards = @(ConvertTo-PcSecurityCards $facts $now)
+        $by = @{}; foreach ($c in $cards) { $by[$c.Title] = $c }
+        Assert-Equal 'Registered with Windows|neutral' ('{0}|{1}' -f $by['Antivirus'].Badge, $by['Antivirus'].BadgeKind) 'another antivirus: registered, not judged'
+        Assert-True ($by['Antivirus'].Detail -like '*passive*') 'Defender in passive mode is said'
+        Assert-Equal 'Off|warn' ('{0}|{1}' -f $by['Firewall'].Badge, $by['Firewall'].BadgeKind) 'one network without firewall'
+        Assert-Equal 'Needs administrator' $by['TPM'].Badge 'TPM needs admin'
+        Assert-Equal 'Needs administrator' $by['Drive encryption (BitLocker)'].Badge 'encryption needs admin'
+        Assert-Equal 'Off|warn' ('{0}|{1}' -f $by['Secure Boot'].Badge, $by['Secure Boot'].BadgeKind) 'Secure Boot off'
+        Assert-Equal 'Evaluating' $by['Smart App Control'].Badge 'Smart App Control in evaluation'
+        Assert-Equal '89 days ago|warn' ('{0}|{1}' -f $by['Windows updates'].Badge, $by['Windows updates'].BadgeKind) 'an old last update is flagged'
+        Assert-Equal 'Blocked' $by['Microphone'].Badge 'microphone blocked for apps'
+        Assert-True ($by['Programs waiting for network connections'].Detail -like 'svchost (RpcSs): 135*1 others only accept*') "ports: $($by['Programs waiting for network connections'].Detail)"
+        Assert-True (@($cards | Where-Object { $_.Badge -match '\d+\s*/\s*\d+|score' }).Count -eq 0) 'no score anywhere'
     }
 
     Test-Case 'the Pix code follows the Banco Central format and the QR picture is up to date' {

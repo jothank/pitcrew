@@ -48,8 +48,10 @@ pelo Windows Update, tudo numa janela só.
 | Memória | Quanto da RAM está em uso e quais programas usam mais, com um jeito educado de fechá-los (como clicar no X); agenda o teste de memória do próprio Windows. Sem "limpador de RAM": veja o motivo em [docs/NOT-INCLUDED.md](docs/NOT-INCLUDED.md) |
 | Manutenção | Reparar arquivos do sistema (DISM + SFC), remover arquivos antigos de atualizações, otimizar unidades (TRIM no SSD, desfragmentação no HD), procurar erros nas unidades (só leitura), saúde dos discos, limpar o cache de DNS, backup de todos os drivers |
 | Apps de fábrica | Remover ou reinstalar 30 apps pré-instalados, cada um marcado "pode remover" ou "leia antes de remover" |
+| Atualizar programas | Programas instalados com versão nova no winget (o gerenciador de pacotes da Microsoft), atualizados de uma vez quando você os marca. O PitCrew não baixa nada: o winget busca cada instalador no fabricante e confere o arquivo. Só consulta a internet quando você clica |
 | Drivers | Drivers do Windows Update, conferindo se cada um é mesmo mais novo, com backup dos trocados e link do fabricante da placa-mãe |
 | Energia dos dispositivos | Todos os dispositivos que o Windows pode desligar para economizar energia (Wi-Fi, rede, Bluetooth, teclado, mouse, USB) numa lista só: deixe sempre ligados os que caem, com Desfazer. É a mesma opção da aba Gerenciamento de Energia do Gerenciador de Dispositivos |
+| Segurança e privacidade | Antivírus, firewall, Inicialização Segura, TPM, BitLocker, UAC, integridade da memória e Controle Inteligente de Aplicativos ligados ou não; dias desde a última atualização do Windows; quais apps usaram câmera, microfone e localização, e quando; quais programas esperam conexões da rede. Só fatos lidos do Windows: sem nota, nada é mudado |
 | Restauração | Ver os pontos existentes, criar um agora, abrir a Restauração do Sistema; antes de aplicar, o PitCrew oferece criar um (já marcado) |
 | Histórico | Tudo o que o PitCrew mudou, com Desfazer |
 

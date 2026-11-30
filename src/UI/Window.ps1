@@ -312,6 +312,7 @@ $script:PcFilterOptions = @{
     startup = @('all', 'on', 'off', 'selected')
     devices = @('all', 'canTurnOff', 'alwaysOn', 'selected')
     analysis = @('all', 'selected', 'areaTweak', 'areaCleanup', 'areaApp', 'areaStartup')
+    updates = @('all', 'selected')
 }
 # Options that keep only one State (set on each card, never translated)
 $script:PcFilterStates = @{
@@ -481,8 +482,10 @@ $script:PcPages = @{
     memory      = @{ Primary = @('button.closeApps', $false, $true); Secondary = @('button.memoryDiagnostic', $true, $false) }
     maintenance = @{ Primary = @('button.run', $true, $true) }
     apps        = @{ Primary = @('button.remove', $true, $true); Secondary = @('button.reinstall', $true, $true) }
+    updates     = @{ Primary = @('button.updatePrograms', $true, $true); Secondary = @('button.searchUpdates', $false, $false) }
     drivers     = @{ Primary = @('button.install', $true, $true); Secondary = @('button.search', $false, $false) }
     devices     = @{ Primary = @('button.keepOn', $true, $true); Secondary = @('button.allowOff', $true, $true) }
+    security    = @{}
     restore     = @{ Primary = @('button.createRestorePoint', $true, $false); Secondary = @('button.openSystemRestore', $false, $false) }
     history     = @{ Primary = @('button.undo', $true, $true) }
     about       = @{}
@@ -523,18 +526,21 @@ function Show-PcPage([string]$Page) {
     $Ui.DashboardPanel.Visibility = 'Collapsed'
     $Ui.AnalysisPanel.Visibility = 'Collapsed'
     $Ui.MemoryBar.Visibility = 'Collapsed'
-    $Ui.RefreshButton.Visibility = if (@('memory', 'dashboard') -contains $Page) { 'Visible' } else { 'Collapsed' }
+    $Ui.RefreshButton.Visibility = if (@('memory', 'dashboard', 'security') -contains $Page) { 'Visible' } else { 'Collapsed' }
     $Ui.StatusText.Text = Get-PcText 'status.ready'
     switch ($Page) {
         'dashboard' { Invoke-PcLoadDashboard }
         # Never analyzes on its own: that takes a while and waits for a profile and a click
         'analysis' { Show-PcAnalysisPage }
+        # Searching goes online (winget's catalog): only on a click
+        'updates' { Show-PcUpdatesPage }
         'startup' { Invoke-PcLoadStartup }
         'cleanup' { Invoke-PcAnalyzeCleanup }
         'memory'  { Invoke-PcLoadMemory }
         'apps'    { Invoke-PcLoadApps }
         'drivers' { Invoke-PcLoadDriverSummary }
         'devices' { Invoke-PcLoadDevices }
+        'security' { Invoke-PcLoadSecurity }
         'restore' { Invoke-PcLoadRestorePoints }
         'about'   { Show-PcAbout }
         default   { Update-PcCurrentPage }
@@ -731,6 +737,7 @@ function Invoke-PcPrimaryAction {
         'memory'      { Invoke-PcCloseApps }
         'maintenance' { Invoke-PcRunMaintenance }
         'apps'        { Invoke-PcRemoveApps }
+        'updates'     { Invoke-PcUpdatePrograms }
         'drivers'     { Invoke-PcInstallDrivers }
         'devices'     { Invoke-PcSetDevicePower $false }
         'restore'     { Invoke-PcCreateRestorePoint }
@@ -745,6 +752,7 @@ function Invoke-PcSecondaryAction {
         'cleanup' { Invoke-PcAnalyzeCleanup }
         'memory'  { Invoke-PcMemoryDiagnostic }
         'apps'    { Invoke-PcReinstallApps }
+        'updates' { Invoke-PcSearchUpdates }
         'drivers' { Invoke-PcSearchDrivers }
         'devices' { Invoke-PcSetDevicePower $true }
         'restore' { Start-Process rstrui.exe }
@@ -1588,6 +1596,93 @@ function Invoke-PcReinstallApps {
     }
 }
 
+# --- Security and privacy (src\Modules\Security.ps1) ----------------------------------------------
+
+function Invoke-PcLoadSecurity {
+    # Reads only, nothing online
+    Start-PcJob -Work { param($Sync) Get-PcSecurityFacts } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'security') { return }
+        $facts = $r[-1]
+        Set-PcPageInfo $(if ($facts.OtherUser) { Get-PcText 'security.otherUser' } else { '' })
+        Set-PcItems @(foreach ($c in @(ConvertTo-PcSecurityCards $facts)) {
+                New-PcItem @{ Id = $c.Title; Title = $c.Title; Detail = $c.Detail; Badge = $c.Badge; BadgeKind = $c.BadgeKind; Tag = $c.Section; Selectable = $false }
+            })
+    }
+}
+
+# --- Program updates (src\Modules\Updates.ps1) ----------------------------------------------------
+
+function Show-PcUpdatesPage {
+    $Ui.FilterBar.Visibility = 'Collapsed'
+    Set-PcItems @() 'updates.searchHint'
+}
+
+function ConvertTo-PcUpdateCard($Update) {
+    $self = $Update.Id -eq $script:PcWingetSelfId
+    @{
+        Id        = [string]$Update.Id
+        Title     = [string]$Update.Name
+        Detail    = Get-PcText 'updates.versions' -FormatArgs $Update.Version, $Update.Available
+        Meta      = $(if ($Update.Truncated) { Get-PcText 'updates.truncated' } else { [string]$Update.Id })
+        Tag       = $(if ($self) { Get-PcText 'updates.selfLast' } else { '' })
+        IsEnabled = -not $Update.Truncated
+        Data      = $Update
+    }
+}
+
+function Invoke-PcSearchUpdates {
+    Start-PcJob -Work { param($Sync) @(Get-PcProgramUpdates) } -Status (Get-PcText 'status.searching') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'updates') { return }
+        $updates = @($r | Where-Object { $_ })
+        Update-PcStatusFilter 'updates'
+        $Ui.SearchBox.Text = ''
+        $Ui.FilterBar.Visibility = if ($updates.Count -gt 0) { 'Visible' } else { 'Collapsed' }
+        # Nothing comes ticked: each update is the user's choice
+        Set-PcItems @(foreach ($u in $updates) { New-PcItem (ConvertTo-PcUpdateCard $u) }) 'updates.none'
+        if ($updates.Count -gt 0) { $Ui.StatusText.Text = Get-PcText 'updates.found' -FormatArgs $updates.Count }
+    }
+}
+
+function Get-PcUpdateResultText($Result) {
+    if ($Result.Result -eq 'failed') {
+        $code = if ($null -ne $Result.ExitCode) { '0x{0:X8}' -f [int]$Result.ExitCode } elseif ($Result.Error) { $Result.Error } else { '?' }
+        return Get-PcText 'updates.result.failed' -FormatArgs $code
+    }
+    return Get-PcText "updates.result.$($Result.Result)"
+}
+
+function Invoke-PcUpdatePrograms {
+    $selected = @(Get-PcSelectedItems)
+    if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
+    if (-not (Confirm-PcAction (Get-PcText 'updates.confirm' -FormatArgs $selected.Count))) { return }
+    $names = @{}
+    foreach ($s in $selected) { $names[[string]$s.Id] = $s.Title }
+    $work = { param($Sync, $Ids, $Names) @(Update-PcPrograms -Ids $Ids -Names $Names -Sync $Sync) }
+    Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }); Names = $names } -Status (Get-PcText 'status.installing') -OnDone {
+        param($r)
+        $results = @($r | Where-Object { $_ })
+        $ok = @($results | Where-Object { @('updated', 'restartToFinish', 'upToDate') -contains $_.Result }).Count
+        $lines = @(Get-PcText 'updates.done' -FormatArgs $ok, ($results.Count - $ok))
+        $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcUpdateResultText $_) })
+        if (@($results | Where-Object { $_.Result -eq 'restartToFinish' }).Count -gt 0) { $lines += ''; $lines += Get-PcText 'msg.reboot' }
+        # The cards that went through are marked in place; searching again goes online, so it waits for a click
+        if ($script:PcPage -eq 'updates') {
+            foreach ($item in @($Ui.Items.ItemsSource)) {
+                $res = $results | Where-Object { $_.Id -eq $item.Id } | Select-Object -First 1
+                if (-not $res) { continue }
+                $done = @('updated', 'restartToFinish', 'upToDate') -contains $res.Result
+                $item.Badge = Get-PcUpdateResultText $res
+                $item.BadgeKind = $(if ($res.Result -eq 'updated' -or $res.Result -eq 'upToDate') { 'good' } else { 'warn' })
+                if ($done) { $item.IsSelected = $false; $item.IsEnabled = $false }
+            }
+            Update-PcSelectionCount
+        }
+        Show-PcMessage ($lines -join "`n")
+    }
+}
+
 # --- Drivers --------------------------------------------------------------------------------------
 
 function Invoke-PcLoadDriverSummary {
@@ -1680,7 +1775,7 @@ function Set-PcStaticTexts {
     $Ui.ExportProfile.Content = Get-PcText 'button.exportProfile'
     Update-PcPresetBox
     Update-PcThemeBox
-    foreach ($page in 'Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Memory', 'Maintenance', 'Apps', 'Drivers', 'Devices', 'Restore', 'History', 'About') {
+    foreach ($page in 'Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Memory', 'Maintenance', 'Apps', 'Updates', 'Drivers', 'Devices', 'Security', 'Restore', 'History', 'About') {
         $Ui["Nav$page"].Content = Get-PcText "nav.$($page.ToLowerInvariant())"
     }
     $Ui.ModeText.Text = if ($script:PcIsAdmin) { Get-PcText 'mode.admin' } else { Get-PcText 'mode.readOnly' }
@@ -1714,7 +1809,7 @@ function New-PcWindow {
     $window = ConvertFrom-PcXaml $xaml
     $script:Ui = @{ Window = $window }
     foreach ($name in 'Tagline', 'ModeText', 'LanguageBox', 'ThemeBox', 'Nav', 'NavDashboard', 'NavAnalysis', 'NavPerformance',
-        'NavPrivacy', 'NavExplorer', 'NavStartup', 'NavCleanup', 'NavMemory', 'NavMaintenance', 'NavApps', 'NavDrivers', 'NavDevices', 'NavRestore', 'NavHistory',
+        'NavPrivacy', 'NavExplorer', 'NavStartup', 'NavCleanup', 'NavMemory', 'NavMaintenance', 'NavApps', 'NavUpdates', 'NavDrivers', 'NavDevices', 'NavSecurity', 'NavRestore', 'NavHistory',
         'NavAbout', 'PageTitle', 'PageIntro', 'RefreshButton', 'Banner', 'BannerText', 'MemoryBar', 'PageInfo', 'Items', 'EmptyText',
         'PrimaryAction', 'SecondaryAction', 'SelectionText', 'Busy', 'StatusText', 'FilterBar', 'SearchBox', 'SearchHint', 'StatusFilter',
         'SelectVisible', 'ClearSelection', 'ExportProfile', 'PresetBox', 'LogoImage', 'AboutPanel', 'AboutIcon', 'AboutVersion', 'AboutTagline', 'AboutBeta',
@@ -1789,6 +1884,7 @@ function New-PcWindow {
         switch ($script:PcPage) {
             'memory'    { Invoke-PcLoadMemory }
             'dashboard' { Invoke-PcLoadDashboard }
+            'security'  { Invoke-PcLoadSecurity }
         }
     })
     $Ui.DashAnalysisButton.Add_Click({ $Ui.Nav.SelectedItem = $Ui.NavAnalysis })
