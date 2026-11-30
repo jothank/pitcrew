@@ -482,6 +482,7 @@
           <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupSystem" Style="{StaticResource NavGroup}"/></ListBoxItem>
           <ListBoxItem x:Name="NavMaintenance" Tag="maintenance"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE90F;"/><TextBlock x:Name="NavMaintenanceText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavApps" Tag="apps"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE74C;"/><TextBlock x:Name="NavAppsText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavPrograms" Tag="programs"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xECAA;"/><TextBlock x:Name="NavProgramsText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavUpdates" Tag="updates"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE895;"/><TextBlock x:Name="NavUpdatesText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavDrivers" Tag="drivers"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE950;"/><TextBlock x:Name="NavDriversText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavDevices" Tag="devices"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE772;"/><TextBlock x:Name="NavDevicesText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
@@ -490,6 +491,7 @@
           <ListBoxItem Style="{StaticResource NavHeader}"><TextBlock x:Name="NavGroupPitCrew" Style="{StaticResource NavGroup}"/></ListBoxItem>
           <ListBoxItem x:Name="NavRestore" Tag="restore"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE777;"/><TextBlock x:Name="NavRestoreText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavHistory" Tag="history"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE81C;"/><TextBlock x:Name="NavHistoryText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
+          <ListBoxItem x:Name="NavQuarantine" Tag="quarantine"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7B8;"/><TextBlock x:Name="NavQuarantineText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
           <ListBoxItem x:Name="NavAbout" Tag="about"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE946;"/><TextBlock x:Name="NavAboutText" Style="{StaticResource NavText}"/></StackPanel></ListBoxItem>
         </ListBox>
       </DockPanel>

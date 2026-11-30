@@ -340,6 +340,7 @@ $script:PcFilterOptions = @{
     devices = @('all', 'canTurnOff', 'alwaysOn', 'selected')
     analysis = @('all', 'selected', 'areaTweak', 'areaCleanup', 'areaApp', 'areaStartup')
     updates = @('all', 'selected')
+    programs = @('all', 'programsHere', 'programsSettings', 'selected')
 }
 # Options that keep only one State (set on each card, never translated)
 $script:PcFilterStates = @{
@@ -347,6 +348,7 @@ $script:PcFilterStates = @{
     installed = 'Installed'; notInstalled = 'NotInstalled'; on = 'On'; off = 'Off'
     canTurnOff = 'CanTurnOff'; alwaysOn = 'AlwaysOn'
     areaTweak = 'AreaTweak'; areaCleanup = 'AreaCleanup'; areaApp = 'AreaApp'; areaStartup = 'AreaStartup'
+    programsHere = 'elevated'; programsSettings = 'settings'
 }
 $script:PcStatusFilter = 'all'
 
@@ -517,6 +519,8 @@ $script:PcPages = @{
     disk        = @{ Primary = @('button.scanDisk', $false, $false) }
     gamemode    = @{ Primary = @('button.gameModeOn', $true, $false) }
     health      = @{}
+    programs    = @{ Primary = @('button.uninstall', $true, $true); Secondary = @('button.openSettingsApps', $false, $false) }
+    quarantine  = @{ Primary = @('button.restoreTicked', $true, $true); Secondary = @('button.deleteForever', $true, $true) }
     restore     = @{ Primary = @('button.createRestorePoint', $true, $false); Secondary = @('button.openSystemRestore', $false, $false) }
     history     = @{ Primary = @('button.undo', $true, $true) }
     about       = @{}
@@ -533,6 +537,8 @@ function Update-PcActionButtons {
     $page = $script:PcPages[$script:PcPage]
     # While game mode is on, its page's button turns it off
     if ($script:PcPage -eq 'gamemode' -and $script:PcGameModeState) { $page = @{ Primary = @('button.gameModeOff', $true, $false) } }
+    # After an uninstall, the programs page lists the leftovers: to the quarantine, or skip them
+    if ($script:PcPage -eq 'programs' -and $script:PcLeftoverMode) { $page = @{ Primary = @('button.quarantine', $true, $true); Secondary = @('button.skipLeftovers', $false, $false) } }
     $hasItems = @($Ui.Items.ItemsSource | Where-Object { $_.Selectable }).Count -gt 0
     Set-PcButton $Ui.PrimaryAction $page.Primary $hasItems
     Set-PcButton $Ui.SecondaryAction $page.Secondary $hasItems
@@ -574,6 +580,7 @@ function Show-PcPage([string]$Page) {
     $Ui.PageTitle.Text = Get-PcText "page.$Page.title"
     $Ui.PageIntro.Text = Get-PcText "page.$Page.intro"
     $Ui.DashHeroStats.Visibility = 'Collapsed'
+    $script:PcLeftoverMode = $false
     Start-PcFadeIn $Ui.PageHost -Shift 14
     Set-PcPageInfo ''
     # Search, status filter and quick selection on long lists; presets and profiles only for tweaks
@@ -614,6 +621,8 @@ function Show-PcPage([string]$Page) {
         # Reading a whole drive takes a while: only on a click
         'disk'    { Show-PcDiskPage }
         'gamemode' { Invoke-PcLoadGameMode }
+        'programs' { Invoke-PcLoadPrograms }
+        'quarantine' { Invoke-PcLoadQuarantine }
         'restore' { Invoke-PcLoadRestorePoints }
         'about'   { Show-PcAbout }
         default   { Update-PcCurrentPage }
@@ -815,6 +824,8 @@ function Invoke-PcPrimaryAction {
         'devices'     { Invoke-PcSetDevicePower $false }
         'restore'     { Invoke-PcCreateRestorePoint }
         'disk'        { Invoke-PcScanDisk }
+        'programs'    { if ($script:PcLeftoverMode) { Invoke-PcQuarantineLeftovers } else { Invoke-PcUninstallPrograms } }
+        'quarantine'  { Invoke-PcQuarantineAction 'restore' }
         'gamemode'    { if ($script:PcGameModeState) { Invoke-PcStopGameMode } else { Invoke-PcStartGameMode } }
         'history'     { Invoke-PcUndoTweaks }
     }
@@ -830,6 +841,8 @@ function Invoke-PcSecondaryAction {
         'updates' { Invoke-PcSearchUpdates }
         'drivers' { Invoke-PcSearchDrivers }
         'devices' { Invoke-PcSetDevicePower $true }
+        'programs' { if ($script:PcLeftoverMode) { Invoke-PcLoadPrograms } else { Invoke-PcOpenAppsSettings } }
+        'quarantine' { Invoke-PcQuarantineAction 'delete' }
         'restore' { Start-Process rstrui.exe }
     }
 }
@@ -2119,6 +2132,178 @@ function Register-PcSessionEndHook($Window) {
     $source.AddHook($script:PcSessionHook)
 }
 
+# --- Remove programs and quarantine (src\Modules\Programs.ps1) -----------------------------------
+
+$script:PcLeftoverMode = $false    # the programs page lists what removed programs left behind
+
+function Get-PcResultText([string]$Prefix, [string]$Result) {
+    # A known result in words; anything else as it came (never a raw key on screen)
+    $text = Get-PcText "$Prefix.$Result"
+    if ($text -eq "$Prefix.$Result") { return $Result }
+    return $text
+}
+
+function ConvertTo-PcProgramCard($Program) {
+    $parts = @($Program.Publisher,
+        $(if ($Program.Version) { Get-PcText 'programs.version' -FormatArgs $Program.Version }),
+        $(if ($Program.InstallDate) { Get-PcText 'programs.installedOn' -FormatArgs ([datetime]$Program.InstallDate).ToString('d') }))
+    $here = $Program.Launch -eq 'elevated'
+    @{
+        Id = [string]$Program.Id; Title = [string]$Program.Name; Data = $Program; State = [string]$Program.Launch
+        Detail = (@($parts | Where-Object { $_ }) -join '  ·  ')
+        Badge = $(if ($Program.SizeBytes) { Format-PcBytes $Program.SizeBytes } else { '' })
+        # Runtimes other programs need: removable, but worth a second look
+        Tag = $(if ($Program.Shared) { Get-PcText 'programs.sharedTag' } else { '' }); TagKind = $(if ($Program.Shared) { 'warn' } else { 'neutral' })
+        # A command line a standard user could have written never runs as administrator: those go
+        # through Settings > Apps instead (src\Modules\Programs.ps1)
+        Meta = $(if ($here) { '' } else { Get-PcResultText 'programs.launch' $Program.LaunchWhy })
+        Selectable = $here
+    }
+}
+
+function Invoke-PcLoadPrograms {
+    # Reads only: the uninstall entries in the registry
+    $script:PcLeftoverMode = $false
+    Start-PcJob -Work { param($Sync) @(Get-PcInstalledPrograms) } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'programs') { return }
+        Update-PcStatusFilter 'programs'
+        $Ui.FilterBar.Visibility = 'Visible'
+        Set-PcPageInfo ''
+        Set-PcItems @(foreach ($p in @($r | Where-Object { $_ })) { New-PcItem (ConvertTo-PcProgramCard $p) }) 'programs.empty'
+    }
+}
+
+function Invoke-PcUninstallPrograms {
+    $selected = @(Get-PcSelectedItems)
+    if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
+    $names = (@($selected | ForEach-Object { [string][char]0x2022 + ' ' + $_.Title }) -join "`n")
+    if (-not (Confirm-PcAction (Get-PcText 'programs.confirm' -FormatArgs $selected.Count, $names))) { return }
+    # One program at a time, each with its own uninstaller on screen; the list is read again before
+    # each one, so a program removed meanwhile (or changed) is never launched from an old entry
+    $work = {
+        param($Sync, $Ids)
+        $results = @()
+        $leftovers = @()
+        foreach ($id in $Ids) {
+            if ($Sync.Cancel) { break }
+            $program = @(Get-PcInstalledPrograms) | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+            if (-not $program) { continue }
+            $r = Invoke-PcUninstall -Program $program -Sync $Sync
+            $results += $r
+            # Only once the program's entry is really gone (a restart may still be pending for it)
+            if ($r.KeyGone -and $r.Snapshot) {
+                foreach ($l in @(Find-PcLeftovers -Snapshot $r.Snapshot -Installed @(Get-PcInstalledPrograms))) {
+                    if ($l) { $leftovers += ($l | Add-Member -NotePropertyName Program -NotePropertyValue $program.Name -PassThru -Force) }
+                }
+            }
+        }
+        [pscustomobject]@{ Results = $results; Leftovers = $leftovers }
+    }
+    Start-PcJob -Cancellable -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }) } -Status (Get-PcText 'status.uninstalling') -OnDone {
+        param($r)
+        $d = $r[-1]
+        $results = @($d.Results | Where-Object { $_ })
+        $left = @($d.Leftovers | Where-Object { $_ })
+        $ok = @($results | Where-Object { @('removed', 'restartToFinish') -contains $_.Result }).Count
+        $lines = @(Get-PcText 'programs.done' -FormatArgs $ok, $results.Count)
+        $lines += @($results | ForEach-Object { '{0}: {1}' -f $_.Name, (Get-PcResultText 'programs.result' $_.Result) })
+        $lines += ''
+        $lines += $(if ($left.Count -gt 0) { Get-PcText 'programs.leftoversFound' -FormatArgs $left.Count } else { Get-PcText 'programs.noLeftovers' })
+        Show-PcMessage ($lines -join "`n")
+        if ($script:PcPage -ne 'programs') { return }
+        if ($left.Count -gt 0) { Show-PcLeftovers $left } else { Invoke-PcLoadPrograms }
+    }
+}
+
+function Show-PcLeftovers([object[]]$Leftovers) {
+    # What the removed programs left behind. Only what is almost surely theirs comes ticked; it
+    # all goes to the quarantine, where it can be restored.
+    $script:PcLeftoverMode = $true
+    $Ui.FilterBar.Visibility = 'Collapsed'
+    Set-PcPageInfo (Get-PcText 'programs.leftoversFound' -FormatArgs $Leftovers.Count)
+    Set-PcItems @(foreach ($l in $Leftovers) {
+            # A reason whose values are missing still shows, unformatted, rather than stopping the page
+            $reason = if ($l.ReasonKey) { try { Get-PcText $l.ReasonKey -FormatArgs @($l.ReasonArgs) } catch { Get-PcText $l.ReasonKey } } else { '' }
+            $meta = @((Get-PcResultText 'programs.kind' $l.Kind), $(if ($l.WhyNotKey) { Get-PcText $l.WhyNotKey })) | Where-Object { $_ }
+            New-PcItem @{
+                Id = [string]$l.Id; Title = [string]$l.Path; Data = $l
+                Detail = (@($l.Program, $reason) | Where-Object { $_ }) -join '  ·  '
+                Badge = $(if ($null -ne $l.Bytes) { Format-PcBytes ([int64]$l.Bytes) } else { '' })
+                Tag = Get-PcResultText 'programs.leftover' $l.Confidence; TagKind = $(if ($l.Confidence -eq 'high') { 'neutral' } else { 'warn' })
+                Meta = $meta -join '  ·  '
+                Selectable = [bool]$l.Quarantinable; IsSelected = [bool]$l.Quarantinable -and $l.Confidence -eq 'high'
+            }
+        }) 'programs.noLeftovers'
+}
+
+function Invoke-PcQuarantineLeftovers {
+    $selected = @(Get-PcSelectedItems)
+    if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
+    if (-not (Confirm-PcAction (Get-PcText 'programs.confirmQuarantine' -FormatArgs $selected.Count))) { return }
+    $work = {
+        param($Sync, $Items)
+        @(foreach ($group in @($Items | Group-Object Program)) { Move-PcToQuarantine -Items @($group.Group) -Program $group.Name })
+    }
+    Start-PcJob -Work $work -Arguments @{ Items = @($selected | ForEach-Object { $_.Data }) } -Status (Get-PcText 'status.quarantining') -OnDone {
+        param($r)
+        $results = @($r | Where-Object { $_ })
+        # "partial": a registry key that could only be partly removed; its full copy is kept
+        $partial = @($results | Where-Object { $_.Result -eq 'partial' }).Count
+        $moved = @($results | Where-Object { $_.Result -eq 'moved' }).Count + $partial
+        $lines = @(Get-PcText 'programs.quarantined' -FormatArgs $moved, ($results.Count - $moved))
+        if ($partial -gt 0) { $lines += Get-PcText 'programs.quarantinedPartial' -FormatArgs $partial }
+        Show-PcMessage ($lines -join "`n`n")
+        if ($script:PcPage -eq 'programs') { Invoke-PcLoadPrograms }
+    }
+}
+
+function Invoke-PcOpenAppsSettings {
+    try { Open-PcAppsSettings } catch { Show-PcMessage (Get-PcText 'msg.error' -FormatArgs $_.Exception.Message) 'Error' }
+}
+
+function Invoke-PcLoadQuarantine {
+    # Reads only the list of what is kept
+    Start-PcJob -Work { param($Sync) @(Get-PcQuarantine) } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        if ($script:PcPage -ne 'quarantine') { return }
+        $entries = @($r | Where-Object { $_ })
+        $total = [int64](@($entries | ForEach-Object { [int64]$_.Bytes }) | Measure-Object -Sum).Sum
+        Set-PcPageInfo $(if ($entries.Count -gt 0) { Get-PcText 'quarantine.summary' -FormatArgs $entries.Count, (Format-PcBytes $total) } else { '' })
+        Set-PcItems @(foreach ($e in $entries) {
+                New-PcItem @{
+                    Id = [string]$e.Id; Title = [string]$e.OriginalPath; Data = $e
+                    Detail = (@($e.Program, (Get-PcResultText 'programs.kind' $e.Kind), $(if ($e.Date) { ([datetime]$e.Date).ToString('g') })) | Where-Object { $_ }) -join '  ·  '
+                    Badge = $(if ($e.Bytes) { Format-PcBytes ([int64]$e.Bytes) } else { '' })
+                    Tag = $(if ($e.Missing) { Get-PcText 'quarantine.missing' } elseif ($e.Partial) { Get-PcText 'quarantine.partial' } else { '' })
+                    TagKind = $(if ($e.Missing) { 'bad' } else { 'warn' })
+                }
+            }) 'quarantine.empty'
+    }
+}
+
+function Invoke-PcQuarantineAction([string]$What) {
+    # Restore (back where it was) or delete for good; the results are shown item by item
+    $selected = @(Get-PcSelectedItems)
+    if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
+    $restore = $What -eq 'restore'
+    $question = Get-PcText $(if ($restore) { 'quarantine.confirmRestore' } else { 'quarantine.confirmDelete' }) -FormatArgs $selected.Count
+    if (-not (Confirm-PcAction $question)) { return }
+    $work = {
+        param($Sync, $Ids, $Restore)
+        if ($Restore) { @(Restore-PcQuarantine -Ids $Ids) } else { @(Remove-PcQuarantine -Ids $Ids) }
+    }
+    Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }); Restore = $restore } -Status (Get-PcText 'status.loading') -OnDone {
+        param($r)
+        $lines = @(foreach ($x in @($r | Where-Object { $_ })) {
+                $name = @($Ui.Items.ItemsSource | Where-Object { $_.Id -eq $x.Id } | ForEach-Object Title) | Select-Object -First 1
+                '{0}: {1}' -f $(if ($name) { $name } else { $x.Id }), (Get-PcResultText 'quarantine.result' $x.Result)
+            })
+        Show-PcMessage ($lines -join "`n")
+        if ($script:PcPage -eq 'quarantine') { Invoke-PcLoadQuarantine }
+    }
+}
+
 # --- Program updates (src\Modules\Updates.ps1) ----------------------------------------------------
 
 function Show-PcUpdatesPage {
@@ -2169,8 +2354,6 @@ function Invoke-PcUpdatePrograms {
     $selected = @(Get-PcSelectedItems)
     if ($selected.Count -eq 0) { Show-PcMessage (Get-PcText 'msg.selectFirst'); return }
     if (-not (Confirm-PcAction (Get-PcText 'updates.confirm' -FormatArgs $selected.Count))) { return }
-    $names = @{}
-    foreach ($s in $selected) { $names[[string]$s.Id] = $s.Title }
     $work = { param($Sync, $Ids, $Names) @(Update-PcPrograms -Ids $Ids -Names $Names -Sync $Sync) }
     Start-PcJob -Work $work -Arguments @{ Ids = @($selected | ForEach-Object { [string]$_.Id }); Names = $names } -Status (Get-PcText 'status.installing') -OnDone {
         param($r)
@@ -2327,7 +2510,7 @@ function Update-PcThemeBox {
 }
 
 # Every page in the navigation (Nav<Name> and its text Nav<Name>Text in Window.xaml)
-$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode',
+$script:PcNavPages = @('Dashboard', 'Analysis', 'Performance', 'Privacy', 'Explorer', 'Startup', 'Cleanup', 'Disk', 'Memory', 'Gamemode', 'Programs', 'Quarantine',
     'Maintenance', 'Apps', 'Updates', 'Drivers', 'Devices', 'Security', 'Health', 'Restore', 'History', 'About')
 
 function New-PcWindow {

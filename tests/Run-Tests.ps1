@@ -678,7 +678,14 @@ try {
         foreach ($f in 'desktop', 'laptop') { $used += "dashboard.$f" }
         foreach ($s in $script:PcStartTypes.Keys) { $used += "dashboard.start.$s" }
         foreach ($u in 'history', 'none', 'reinstall', 'startup') { $used += "analysis.undo.$u" }
-        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($p in 'updates', 'security', 'disk', 'gamemode', 'health', 'programs', 'quarantine') { $used += "page.$p.title", "page.$p.intro", "nav.$p" }
+        foreach ($w in 'user', 'untrusted', 'unparsed') { $used += "programs.launch.$w" }
+        foreach ($x in 'removed', 'restartToFinish', 'stillListed', 'cancelled', 'notAllowed', 'failed') { $used += "programs.result.$x" }
+        foreach ($c in 'high', 'medium') { $used += "programs.leftover.$c" }
+        foreach ($x in 'restored', 'exists', 'missing', 'failed', 'removed', 'notFound', 'otherUser') { $used += "quarantine.result.$x" }
+        foreach ($x in 'installLocation', 'uninstallerFolder', 'iconFolder', 'publisherAndName', 'sameName', 'startMenuFolder', 'shortcutTarget', 'shortcutBroken') { $used += "programs.reason.$x" }
+        foreach ($x in 'otherDrive', 'inUse', 'weakKey') { $used += "programs.why.$x" }
+        foreach ($x in 'folder', 'file', 'shortcut', 'registry') { $used += "programs.kind.$x" }
         foreach ($r in 'path', 'size', 'files', 'folders', 'time', 'cloud', 'denied') { $used += "disk.row.$r" }
         foreach ($s in 'disk', 'health', 'gamemode', 'updates') { $used += "dashboard.short.$s" }
         foreach ($res in @($script:PcWingetResults.Values) + 'updated', 'failed' | Sort-Object -Unique) { $used += "updates.result.$res" }

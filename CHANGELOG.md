@@ -20,6 +20,16 @@
   meantime stays. What it changed is written before anything changes, so a crash or a restart is
   put back the next time PitCrew opens. It never uses the undo journal, and closed apps are not
   opened again.
+- **Remove programs:** a new page with the installed programs (not the built-in Store apps, which
+  stay on Built-in apps). Each ticked program is removed by its own uninstaller, one at a time,
+  and PitCrew waits until it is really gone. What it left behind (its folder, folders with its
+  exact name in Program Files, ProgramData and AppData, broken shortcuts, its registry keys) is
+  listed with the reason and how sure it is, never anything another installed program uses, and
+  goes to the quarantine instead of being deleted. A program installed for one account only, or
+  whose uninstaller sits in a folder a standard user can change, is never run as administrator:
+  it is removed in Settings > Apps. Nothing comes ticked.
+- **Quarantine:** what was moved there can be restored to where it was (never over something new
+  in its place) or deleted for good, with a confirmation.
 - **Disk space:** a new page that reads a drive and shows what fills it, folder by folder (click a
   folder to go in, Up to go back), by kind of file, and its largest files, each with "Open" in
   Explorer. Read only: it deletes nothing. It never follows junctions, symlinks or mount points,

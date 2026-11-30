@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory)][string]$Out,
     [string]$Language = 'en',
-    [ValidateSet('dashboard', 'palette', 'disk', 'health', 'gamemode', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
+    [ValidateSet('dashboard', 'palette', 'disk', 'health', 'gamemode', 'programs', 'quarantine', 'analysis', 'analysis-dialog', 'updates', 'security', 'performance', 'privacy', 'explorer', 'startup', 'cleanup', 'memory', 'maintenance', 'apps', 'devices', 'history', 'about',
         'apply-dialog', 'message-dialog', 'confirm-dialog')][string]$Page = 'performance',
     [int]$Width = 1120,
     [int]$Height = 760,
@@ -22,6 +22,8 @@ param(
     [string[]]$Profiles = @(),
     # The quick search (palette): drawn open over the dashboard with this text typed
     [string]$Query = '',
+    # The programs page: draw the leftovers list with made-up items
+    [switch]$SampleLeftovers,
     # The disk page: read this folder or drive first (read only)
     [string]$ScanPath = '',
     # The updates page: ask winget what can be updated first (read only, goes online)
@@ -73,6 +75,18 @@ if ($Page -eq 'analysis-dialog') {
     if ($AsAdmin) { Show-PcPage $Page; Wait-PcJob }
     if ($Page -eq 'updates' -and $Search) { Invoke-PcSearchUpdates; Wait-PcJob }
     if ($Page -eq 'disk' -and $ScanPath) { $script:PcDiskDrive = $ScanPath; Invoke-PcScanDisk; Wait-PcJob }
+    if ($Page -eq 'programs' -and $SampleLeftovers) {
+        # The list shown after an uninstall, with made-up leftovers (nothing is uninstalled or read)
+        $l = { param($Kind, $Path, $Bytes, $Confidence, $Reason, $Why = '') [pscustomobject]@{ Id = "$Kind|$Path"; Kind = $Kind; Path = $Path; Bytes = $Bytes
+                Confidence = $Confidence; ReasonKey = "programs.reason.$Reason"; ReasonArgs = @('Example App'); Quarantinable = -not $Why; WhyNotKey = $Why; Program = 'Example App' } }
+        Show-PcLeftovers @(
+            (& $l 'folder' 'C:\Program Files\Example App' 48MB 'high' 'installLocation')
+            (& $l 'folder' 'C:\ProgramData\Example Co\Example App' 3MB 'high' 'publisherAndName')
+            (& $l 'folder' 'C:\Users\you\AppData\Roaming\Example App' 120MB 'medium' 'sameName')
+            (& $l 'shortcut' 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Example App.lnk' 2KB 'medium' 'shortcutBroken')
+            (& $l 'registry' 'HKLM\SOFTWARE\Example Co\Example App' $null 'medium' 'publisherAndName')
+            (& $l 'folder' 'D:\Games\Example App' 2GB 'medium' 'sameName' 'programs.why.otherDrive'))
+    }
     if ($Page -eq 'analysis' -and $Profiles) {
         # powershell -File passes "a,b" as one string
         $wanted = @($Profiles | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() })

@@ -421,6 +421,57 @@ wear from 20% warns and from 40% is bad (end of life is 80% of the design capaci
 index under 5 warns, a drive at 90% wear or at its rated temperature warns. Windows' own stability
 index is shown as such ("6.1 of 10"); PitCrew adds no score.
 
+## Remove programs and quarantine
+
+`src/Modules/Programs.ps1`. The list comes from the uninstall keys (HKLM 64 and 32 bit, HKCU),
+leaving out system components, updates, entries without a name or command and PitCrew itself;
+shared runtimes (Visual C++, .NET, drivers' packages) are marked. Opening the page writes nothing.
+
+**Who runs what.** A command line a standard user could have written never runs as administrator:
+HKCU entries; HKLM entries whose key a non-administrator can write (its security descriptor is
+read: only SYSTEM, Administrators and TrustedInstaller may own it or hold write rights); entries
+whose uninstaller, a folder on its way below Program Files, Windows or ProgramData, or the
+program's own InstallLocation fails the trust check. Those are sent to Settings > Apps instead.
+The command is parsed without a shell: a quoted or unambiguous `.exe` path on a local drive, or
+`msiexec /x {GUID}` from System32; launchers that run code from their arguments (rundll32, cmd,
+powershell, script hosts) are refused. Before launching, the key is read again and the rule
+checked again. The uninstaller gets an environment PitCrew sets: its own TEMP and TMP in a fresh
+folder under the data folder (only administrators write there, so nothing can be planted next to
+the copy NSIS or Inno uninstallers run from Temp), PATH and the Windows variables from the known
+folders, and no .NET profiler variables.
+
+**Waiting.** The program's own uninstaller runs interactively, one program at a time, in a
+cancellable job. Many uninstallers relaunch a copy from Temp and exit, so the end is the uninstall
+key disappearing (or msiexec's exit code), then the uninstaller's processes finishing (two minutes
+at most); a key still there after they are gone means it was cancelled or failed. Leftovers are
+searched only when the key is really gone (`KeyGone`).
+
+**Leftovers**, from a snapshot taken before launching: the program's own folders if they survived,
+folders named exactly `<Publisher>\<Name>` or `<Name>` under Program Files, ProgramData and the
+user's AppData, Start-menu shortcuts into those folders, and its `SOFTWARE\<Publisher>\<Name>`
+keys. Matching is exact. Anything that contains or sits under a folder another program still
+claims is dropped; claims come from every uninstall key (hidden ones included: install folder,
+icon folder, every path in the uninstall and modify commands), Windows Installer's install
+locations and services' image paths. A bare publisher folder or key is never offered while that
+publisher has another program; every path segment is checked against a denylist and for links; a
+per-user program only looks in per-user places, and nothing in a per-user place is ever "almost
+sure" (it may hold the person's own files). The uninstaller's or icon's folder is "almost sure"
+only when it is inside the install folder or carries the program's name. Items on another drive
+than the data folder are shown but not moved, and so is a machine registry tree a standard user
+could write to.
+
+**Quarantine.** Nothing is deleted: folders, files and shortcuts are renamed by handle into the
+data folder's `quarantine` (same volume only, so a move never copies through links). Registry keys
+are saved to a file through handles, each key opened one part at a time without following registry
+links, and then deleted by handle; a key that could only be partly deleted is recorded as partial
+and never written back on its own. Restore creates each key part by part relative to its checked
+parent, refuses links, and re-checks the tree; it never overwrites a file or folder that is back in
+its place, creates missing parent folders one level at a time, and refuses per-user items for
+another account. `quarantine.json` (temp file + `File.Replace`, under the journal lock; an
+unreadable or untrusted one is set aside, never acted on) lists each item. Delete for good uses the
+same delete-by-handle as Cleanup, with each entry's own folder as the root. While tests run, every
+move is limited to the test data folder and the test registry key.
+
 ## Game mode
 
 `src/Modules/GameMode.ps1`. Turning it on can switch to High performance (or Ultimate performance

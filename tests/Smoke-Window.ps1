@@ -310,6 +310,23 @@ Test-Page 'health page reads only' { Show-PcPage 'health' } {
     $items.Count -gt 0 -and @($texts | Where-Object { $_ -like 'health.*' }).Count -eq 0 -and
         ($charts.Count -eq 0) -eq ($Ui.HealthCharts.Visibility -eq 'Collapsed')
 }
+function Get-QuarantinePrint { $q = Get-Item -LiteralPath (Join-Path $Pc.DataDir 'quarantine.json') -ErrorAction SilentlyContinue; if ($q) { $q.LastWriteTimeUtc.Ticks } else { 'none' } }
+Test-Page 'programs page reads only' { $script:QuarantinePrint = Get-QuarantinePrint; Show-PcPage 'programs' } {
+    param($items)
+    $here = @($items | Where-Object Selectable)
+    $settings = @($items | Where-Object { -not $_.Selectable })
+    foreach ($i in @($here | Select-Object -First 3) + @($settings | Select-Object -First 2)) { Write-Host "    $($i.Title) | $($i.Detail) | $($i.Badge) | $($i.Tag) | $($i.Meta)" }
+    Write-Host "    $($items.Count) programs: $($here.Count) from here, $($settings.Count) in Settings"
+    # Nothing ticked, every card in words, and opening it wrote no quarantine file
+    $items.Count -gt 0 -and @($items | Where-Object IsSelected).Count -eq 0 -and
+        @($items | Where-Object { $_.Meta -like 'programs.*' -or $_.Tag -like 'programs.*' }).Count -eq 0 -and
+        (Get-QuarantinePrint) -eq $script:QuarantinePrint -and $Ui.FilterBar.Visibility -eq 'Visible'
+}
+Test-Page 'quarantine page reads only' { $script:QuarantinePrint = Get-QuarantinePrint; Show-PcPage 'quarantine' } {
+    param($items)
+    Write-Host "    $($items.Count) in the quarantine"
+    ($items.Count -gt 0 -or $Ui.EmptyText.Visibility -eq 'Visible') -and (Get-QuarantinePrint) -eq $script:QuarantinePrint
+}
 Test-Page 'game mode page reads only' { Show-PcPage 'gamemode' } {
     param($items)
     $plan = @($items | Where-Object Id -eq 'plan') | Select-Object -First 1
