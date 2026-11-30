@@ -440,8 +440,12 @@ after a crash, when the PitCrew that turned it on is gone) puts back only what i
 mode left it. Shutting down or signing out never raises the window's `Closing`, so the window hooks
 `WM_ENDSESSION`; with Fast Startup a stopped service would otherwise outlive the shutdown. Only the
 window whose PID and start time are in the file puts it back, read from the file each time. While
-the file holds a plan, the power plan tweaks refuse to apply or undo (`Assert-PcGameModeKeepsPlan`):
-they would record game mode's plan as "before". A plan already made for performance (High,
+the file holds a plan, a tweak with a power plan action refuses to apply
+(`Assert-PcGameModeKeepsPlan`, checked before its state, since the High performance tweak reads as
+applied while game mode holds that plan): it would record game mode's plan as "before" or nothing
+at all. Undoing one stays possible: it puts back the plan from before the tweak, which game mode
+then leaves alone. At the end of the Windows session a part that fails to go back keeps the file,
+so the next start finishes the job. A plan already made for performance (High,
 Ultimate, or PitCrew's own Ultimate copy) is left as it is. Putting back restores: the old
 plan if the plan in use is still the one it set and the old one still exists, and Search if it is
 still stopped and not disabled since. A change the user made meanwhile stays. The file is removed
