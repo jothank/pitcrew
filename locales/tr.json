@@ -757,5 +757,6 @@
   "health.unit.seconds": "sn",
   "health.unit.wh": "Wh",
   "gamemode.planBusy": "Oyun modu güç planını tutuyor. Önce oyun modunu kapatın, sonra planı değiştirin.",
-  "msg.cancelBeforeClose": "Disk okuması durduruluyor. Birazdan PitCrew'u yeniden kapatın."
+  "msg.cancelBeforeClose": "Disk okuması durduruluyor. Birazdan PitCrew'u yeniden kapatın.",
+  "gamemode.noAppsClosed": "İşaretlenen uygulamaların hiçbirine kapanma isteği gönderilemedi (bu arada kapanmış ya da yeniden başlamış olabilirler)."
 }

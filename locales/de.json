@@ -757,5 +757,6 @@
   "health.unit.seconds": "s",
   "health.unit.wh": "Wh",
   "gamemode.planBusy": "Der Spielmodus hält den Energiesparplan. Schalten Sie zuerst den Spielmodus aus und ändern Sie dann den Plan.",
-  "msg.cancelBeforeClose": "Das Lesen des Laufwerks wird angehalten. Schließen Sie PitCrew gleich noch einmal."
+  "msg.cancelBeforeClose": "Das Lesen des Laufwerks wird angehalten. Schließen Sie PitCrew gleich noch einmal.",
+  "gamemode.noAppsClosed": "Keine der markierten Apps konnte zum Schließen aufgefordert werden (sie wurden inzwischen vielleicht geschlossen oder neu gestartet)."
 }

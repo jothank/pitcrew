@@ -757,5 +757,6 @@
   "health.unit.seconds": "s",
   "health.unit.wh": "Wh",
   "gamemode.planBusy": "El modo juego está usando el plan de energía. Desactiva primero el modo juego y luego cambia el plan.",
-  "msg.cancelBeforeClose": "Deteniendo la lectura del disco. Vuelve a cerrar PitCrew en un momento."
+  "msg.cancelBeforeClose": "Deteniendo la lectura del disco. Vuelve a cerrar PitCrew en un momento.",
+  "gamemode.noAppsClosed": "No se pudo pedir el cierre a ninguna de las apps marcadas (puede que se hayan cerrado o reiniciado mientras tanto)."
 }

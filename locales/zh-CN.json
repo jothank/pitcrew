@@ -757,5 +757,6 @@
   "health.unit.seconds": "秒",
   "health.unit.wh": "Wh",
   "gamemode.planBusy": "游戏模式正在使用电源计划。请先关闭游戏模式，再更改电源计划。",
-  "msg.cancelBeforeClose": "正在停止读取磁盘。请稍后再次关闭 PitCrew。"
+  "msg.cancelBeforeClose": "正在停止读取磁盘。请稍后再次关闭 PitCrew。",
+  "gamemode.noAppsClosed": "无法向任何勾选的应用发送关闭请求（它们可能在此期间已关闭或重新启动）。"
 }

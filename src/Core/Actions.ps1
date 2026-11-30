@@ -284,7 +284,8 @@ $script:PcBalancedScheme = '381b4222-f694-41f0-9685-ff5bb260df2e'
 function Undo-PcPowerPlanAction($Action, $Record) {
     $old = [string]$Record.before.activeScheme
     if (-not (Test-PcGuid $old)) { throw "Journal has an invalid power plan: $old" }
-    Assert-PcGameModeKeepsPlan
+    # No game mode check here: undoing puts back the plan from before the tweak, and game mode then
+    # sees a plan it didn't set and leaves it
     $schemes = @(Get-PcPowerSchemes)
     if ($schemes -notcontains $old.ToLowerInvariant()) {
         # The previous plan was deleted since; Balanced is the Windows default and always exists

@@ -10,7 +10,7 @@ $script:GmServices = @{}
 $script:GmClosed = @()
 function script:Get-PcServiceRunning([string]$Name) { if ($script:GmServices.ContainsKey($Name)) { return $script:GmServices[$Name] } return $null }
 function script:Stop-PcServiceNow([string]$Name) { if ($Name -eq 'FailStop') { throw 'fake: cannot stop' }; $script:GmServices[$Name] = $false }
-function script:Start-PcServiceNow([string]$Name) { $script:GmServices[$Name] = $true }
+function script:Start-PcServiceNow([string]$Name, [switch]$NoWait) { $script:GmServices[$Name] = $true }
 function script:Close-PcProcessWindows([string[]]$Keys) { $script:GmClosed += $Keys; @($Keys).Count }
 
 $balanced = '381b4222-f694-41f0-9685-ff5bb260df2e'
@@ -141,9 +141,13 @@ try {
         $refused = $false
         try { Invoke-PcPowerPlanAction $tweak.actions[0] | Out-Null } catch { $refused = $_.Exception.Message -eq (Get-PcText 'gamemode.planBusy') }
         Assert-True $refused 'apply refused'
+        # The High performance tweak itself reads as already applied (game mode set that plan): it
+        # is refused too, not "already in place" and then gone when game mode ends
+        $journalBefore = @(Get-PcJournal).Count
         $refused = $false
-        try { Undo-PcPowerPlanAction $tweak.actions[0] ([pscustomobject]@{ before = [pscustomobject]@{ activeScheme = $balanced; created = $false } }) } catch { $refused = $_.Exception.Message -eq (Get-PcText 'gamemode.planBusy') }
-        Assert-True $refused 'undo refused'
+        try { [void](Invoke-PcTweak $tweak) } catch { $refused = $_.Exception.Message -eq (Get-PcText 'gamemode.planBusy') }
+        Assert-True $refused 'a tweak that reads as already applied is refused too'
+        Assert-Equal $journalBefore @(Get-PcJournal).Count 'nothing recorded'
         Assert-Equal $high $script:FakePower.Active 'the plan game mode set is untouched'
 
         # A second window can't turn it on over the first one's file
@@ -165,6 +169,29 @@ try {
         [void](Stop-PcGameMode)
         # Already off (another window turned it off): the message says nothing to put back
         Assert-Equal (Get-PcText 'gamemode.off.nothing') (Get-PcGameModeReportText (Stop-PcGameMode)) 'no empty message'
+    }
+
+    Test-Case 'game mode: at the end of the Windows session a part that fails keeps the file for the next start' {
+        $script:FakePower.Schemes = @($balanced, $high)
+        $script:FakePower.Active = $balanced
+        $script:GmServices = @{ WSearch = $true }
+        [void](Start-PcGameMode -Power $true -PauseIndexing $true)
+        # Signing out: the plan can't be switched back right now
+        $script:FakePower.FailSetActive = $true
+        $off = Stop-PcGameMode -KeepOnFailure -NoWait
+        $script:FakePower.FailSetActive = $false
+        Assert-Equal 'failed|restored' ('{0}|{1}' -f $off.Plan, $off.Services[0].Result) 'plan failed, Search started'
+        $left = Get-PcGameModeState
+        Assert-True ($left -and $left.Plan -eq $high) 'the file stays for the next start'
+        $off = Stop-PcGameMode
+        Assert-True ($off.Plan -eq 'restored' -and $script:FakePower.Active -eq $balanced -and -not (Get-PcGameModeState)) 'the next start puts the plan back'
+        # The button keeps the old rule: gone even when a part fails
+        [void](Start-PcGameMode -Power $true -PauseIndexing $false)
+        $script:FakePower.FailSetActive = $true
+        [void](Stop-PcGameMode)
+        $script:FakePower.FailSetActive = $false
+        Assert-Equal $null (Get-PcGameModeState) 'turned off by hand: the file goes'
+        $script:FakePower.Active = $balanced
     }
 
     Test-Case 'game mode: the real service calls refuse to run in tests' {

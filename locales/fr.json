@@ -757,5 +757,6 @@
   "health.unit.seconds": "s",
   "health.unit.wh": "Wh",
   "gamemode.planBusy": "Le mode jeu tient le mode d'alimentation. Désactivez d'abord le mode jeu, puis changez le mode.",
-  "msg.cancelBeforeClose": "Arrêt de la lecture du disque. Refermez PitCrew dans un instant."
+  "msg.cancelBeforeClose": "Arrêt de la lecture du disque. Refermez PitCrew dans un instant.",
+  "gamemode.noAppsClosed": "Aucune des applis cochées n'a pu recevoir la demande de fermeture (elles se sont peut-être fermées ou relancées entre-temps)."
 }

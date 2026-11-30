@@ -34,8 +34,10 @@ function Stop-PcServiceNow([string]$Name) {
     Stop-Service -Name $Name -ErrorAction Stop
 }
 
-function Start-PcServiceNow([string]$Name) {
+function Start-PcServiceNow([string]$Name, [switch]$NoWait) {
     Assert-PcRealSystem "start service $Name"
+    # -NoWait at the end of the Windows session: there are seconds left, not minutes
+    if ($NoWait) { (Get-Service -Name $Name -ErrorAction Stop).Start(); return }
     Start-Service -Name $Name -ErrorAction Stop
 }
 
@@ -45,7 +47,13 @@ function Get-PcProcessStartTicks([int]$Id) {
     # seen from a window without administrator rights)
     $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
     if (-not $p) { return $null }
-    try { return $p.StartTime.ToUniversalTime().Ticks } catch { return [int64]-1 }
+    $ticks = $null
+    try { $ticks = $p.StartTime.ToUniversalTime().Ticks } catch { }
+    if ($ticks) { return $ticks }
+    # Unreadable: only a PowerShell (what PitCrew runs in) may be the owner; a system process that
+    # got the PID after a restart is not
+    if (@('powershell', 'pwsh') -contains $p.ProcessName) { return [int64]-1 }
+    return $null
 }
 
 # --- The state file ---------------------------------------------------------------------------
@@ -173,7 +181,8 @@ function Start-PcGameMode {
         if ($target -and $script:PcGameModeFastPlans -notcontains $current) { $state.PreviousPlan = $current; $state.Plan = $target }
     }
     if ($PauseIndexing -and (Get-PcServiceRunning 'WSearch') -eq $true) { $state.Services = @('WSearch') }
-    $result = [pscustomobject]@{ Plan = $state.Plan; PreviousPlan = $state.PreviousPlan; Services = @(); Closed = 0; Failed = @(); Changed = $false }
+    $result = [pscustomobject]@{ Plan = $state.Plan; PreviousPlan = $state.PreviousPlan; Services = @(); Closed = 0; Failed = @(); Changed = $false
+        AppsAsked = @($CloseKeys | Where-Object { $_ }).Count }
 
     if ($state.Plan -or $state.Services.Count -gt 0) {
         # Recorded before anything changes: if PitCrew stops halfway, the next start puts it back.
@@ -211,7 +220,8 @@ function Start-PcGameMode {
 
 function Stop-PcGameMode {
     # Puts back what is still as game mode left it; returns what happened to each part, or $null
-    # when it wasn't on
+    # when it wasn't on. -NoWait starts Search without waiting for it (the end of the session).
+    param([switch]$KeepOnFailure, [switch]$NoWait)
     $state = Get-PcGameModeState
     if (-not $state) { return $null }
     $report = [pscustomobject]@{ Invalid = [bool]$state.Invalid; Started = $state.Started; Plan = $null; PreviousPlan = $state.PreviousPlan; Services = @() }
@@ -231,14 +241,17 @@ function Stop-PcGameMode {
                 elseif ($running) { 'already' }
                 # Disabled since: someone chose that, so it stays stopped
                 elseif ((Get-PcServiceStartup $name) -eq 'Disabled') { 'changed' }
-                else { Start-PcServiceNow $name; 'restored' }
+                else { Start-PcServiceNow $name -NoWait:$NoWait; 'restored' }
             } catch { Write-PcLog "Game mode: $name not started again: $($_.Exception.Message)" 'Warn'; 'failed' }
             $report.Services += [pscustomobject]@{ Name = $name; Result = $outcome }
         }
     }
     # Gone even when a part failed: trying again wouldn't change why it failed, and a stale file
-    # would make the next PitCrew undo things the user set since
-    Remove-PcGameModeState
+    # would make the next PitCrew undo things the user set since. Except at the end of the Windows
+    # session (-KeepOnFailure): there a failure is the moment (no new programs while signing out),
+    # so the file stays and the next start puts back what is still as game mode left it.
+    $failed = $report.Plan -eq 'failed' -or @($report.Services | Where-Object { $_.Result -eq 'failed' }).Count -gt 0
+    if (-not ($KeepOnFailure -and $failed)) { Remove-PcGameModeState }
     Write-PcLog ("Game mode off: plan {0}, services {1}" -f $report.Plan, (@($report.Services | ForEach-Object { "$($_.Name)=$($_.Result)" }) -join ','))
     return $report
 }

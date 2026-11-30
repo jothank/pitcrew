@@ -2050,10 +2050,12 @@ function Invoke-PcStartGameMode {
         # follow on their own lines
         $lines = @()
         if ($res.Changed) { $lines += Get-PcText 'gamemode.started' }
-        elseif ($res.Closed -eq 0 -and @($res.Failed).Count -eq 0) { $lines += Get-PcText 'gamemode.nothing' }
+        elseif ($res.AppsAsked -eq 0 -and @($res.Failed).Count -eq 0) { $lines += Get-PcText 'gamemode.nothing' }
         if (@($res.Failed) -contains 'plan') { $lines += Get-PcText 'gamemode.failed.plan' }
         if (@($res.Failed | Where-Object { $_ -ne 'plan' -and $_ -ne 'apps' }).Count -gt 0) { $lines += Get-PcText 'gamemode.failed.service' }
         if ($res.Closed -gt 0) { $lines += Get-PcText 'gamemode.closed' -FormatArgs $res.Closed }
+        # Apps ticked but none asked to close: they closed meanwhile, or could not be reached
+        elseif ($res.AppsAsked -gt 0) { $lines += Get-PcText 'gamemode.noAppsClosed' }
         Show-PcMessage ($lines -join "`n`n")
         Invoke-PcLoadGameMode
     }
@@ -2091,8 +2093,10 @@ function Stop-PcGameModeHere([switch]$Quiet) {
     try { $state = Get-PcGameModeState } catch { Write-PcLog "Game mode state not read on close: $($_.Exception.Message)" 'Error' }
     if (-not (Test-PcGameModeOwnedHere $state)) { return }
     try {
-        $report = Stop-PcGameMode
+        # At the end of the session a part that fails keeps the file, for the next start to finish
+        $report = Stop-PcGameMode -KeepOnFailure:$Quiet -NoWait:$Quiet
         $script:PcGameModeState = $null
+        Update-PcGameChip
         if (-not $Quiet) { Show-PcMessage (Get-PcGameModeReportText $report (Get-PcPowerSchemeNames)) }
     } catch {
         Write-PcLog "Game mode not put back: $($_.Exception.Message)" 'Error'

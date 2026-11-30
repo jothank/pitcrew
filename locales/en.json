@@ -757,5 +757,6 @@
   "health.unit.seconds": "s",
   "health.unit.wh": "Wh",
   "gamemode.planBusy": "Game mode is holding the power plan. Turn game mode off first, then change the plan.",
-  "msg.cancelBeforeClose": "Stopping the reading of the drive. Close PitCrew again in a moment."
+  "msg.cancelBeforeClose": "Stopping the reading of the drive. Close PitCrew again in a moment.",
+  "gamemode.noAppsClosed": "None of the ticked apps could be asked to close (they may have closed or restarted meanwhile)."
 }

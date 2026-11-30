@@ -245,6 +245,11 @@ function Invoke-PcTweakLocked($Tweak) {
         }
     }
 
+    # A power plan tweak waits while game mode holds the plan. Checked before the state: with game
+    # mode on High performance, the High performance tweak would read as already applied, record
+    # nothing, and be gone when game mode ends (src\Modules\GameMode.ps1).
+    if (@($Tweak.actions | Where-Object { $_.type -eq 'powerPlan' }).Count -gt 0) { Assert-PcGameModeKeepsPlan }
+
     $state = Get-PcTweakState $Tweak
     if ($state -eq 'NotApplicable') { throw (Get-PcText 'error.notApplicable') }
     if ($state -eq 'Error') { throw (Get-PcText 'msg.error' -FormatArgs $Tweak.id) }

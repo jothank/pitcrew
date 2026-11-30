@@ -154,9 +154,9 @@ function Get-PcBatteryHistory([bool]$IsAdmin) {
     } finally {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
         # And the reports folder itself once it is empty, so nothing stays behind
-        if (-not @(Get-ChildItem -LiteralPath $reports -Force -ErrorAction SilentlyContinue).Count) {
-            Remove-Item -LiteralPath $reports -Force -ErrorAction SilentlyContinue
-        }
+        # (Directory.Delete without recursion only removes it when empty: another window's report
+        # that just appeared in it stays)
+        try { [IO.Directory]::Delete($reports, $false) } catch { }
     }
 }
 
@@ -261,9 +261,10 @@ function ConvertTo-PcProblems($Records, [datetime]$Now) {
         $kind = Get-PcReliabilityKind $r
         if (-not $kind) { continue }
         if ($kind -eq 'windowsFailure') {
-            $same = $lastFailure -and ($date - $lastFailure).TotalMinutes -le 10
+            # Measured from the first record of the incident, so a PC that fails every few minutes
+            # for an hour still counts several failures
+            if ($lastFailure -and ($date - $lastFailure).TotalMinutes -le 10) { continue }
             $lastFailure = $date
-            if ($same) { continue }
         }
         $counts[$kind]++
         $all.Add([pscustomobject]@{ Date = $date; Kind = $kind; Product = ([string]$r.ProductName).Trim(); Message = Get-PcHealthFirstLine ([string]$r.Message) })
