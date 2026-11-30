@@ -1,0 +1,268 @@
+{
+  "apps": [
+    {
+      "id": "firefox", "winget": "Mozilla.Firefox", "name": "Firefox", "category": "browser",
+      "description": { "en": "Open-source web browser from Mozilla, with strong privacy protections.", "pt-BR": "Navegador de código aberto da Mozilla, com boa proteção de privacidade.", "es": "Navegador de código abierto de Mozilla, con buena protección de la privacidad.", "fr": "Navigateur open source de Mozilla, avec une bonne protection de la vie privée.", "de": "Quelloffener Webbrowser von Mozilla mit gutem Datenschutz.", "ru": "Браузер с открытым исходным кодом от Mozilla с надёжной защитой приватности.", "tr": "Mozilla'nın güçlü gizlilik korumalarına sahip açık kaynaklı web tarayıcısı.", "zh-CN": "Mozilla 出品的开源浏览器，注重隐私保护。" }
+    },
+    {
+      "id": "chrome", "winget": "Google.Chrome", "name": "Google Chrome", "category": "browser",
+      "description": { "en": "Google's fast web browser, which syncs with your Google account.", "pt-BR": "O navegador rápido do Google, que sincroniza com a sua conta Google.", "es": "El navegador rápido de Google, que se sincroniza con tu cuenta de Google.", "fr": "Le navigateur rapide de Google, synchronisé avec votre compte Google.", "de": "Der schnelle Browser von Google, der sich mit Ihrem Google-Konto synchronisiert.", "ru": "Быстрый браузер Google с синхронизацией через аккаунт Google.", "tr": "Google hesabınızla eşitlenen, Google'ın hızlı web tarayıcısı.", "zh-CN": "Google 的快速浏览器，可与 Google 账号同步。" }
+    },
+    {
+      "id": "brave", "winget": "Brave.Brave", "name": "Brave", "category": "browser",
+      "description": { "en": "Browser that blocks ads and trackers by default.", "pt-BR": "Navegador que bloqueia anúncios e rastreadores por padrão.", "es": "Navegador que bloquea anuncios y rastreadores de forma predeterminada.", "fr": "Navigateur qui bloque les publicités et les traqueurs par défaut.", "de": "Browser, der Werbung und Tracker standardmäßig blockiert.", "ru": "Браузер, который по умолчанию блокирует рекламу и трекеры.", "tr": "Reklamları ve izleyicileri varsayılan olarak engelleyen tarayıcı.", "zh-CN": "默认拦截广告和跟踪器的浏览器。" }
+    },
+    {
+      "id": "vivaldi", "winget": "Vivaldi.Vivaldi", "name": "Vivaldi", "category": "browser",
+      "description": { "en": "Highly customizable browser with tab tools, notes and a built-in mail client.", "pt-BR": "Navegador muito personalizável, com recursos para abas, notas e cliente de e-mail embutido.", "es": "Navegador muy personalizable, con herramientas para pestañas, notas y cliente de correo integrado.", "fr": "Navigateur très personnalisable, avec outils d'onglets, notes et client de messagerie intégré.", "de": "Sehr anpassbarer Browser mit Tab-Werkzeugen, Notizen und integriertem Mailprogramm.", "ru": "Гибко настраиваемый браузер с инструментами для вкладок, заметками и встроенной почтой.", "tr": "Sekme araçları, notlar ve yerleşik e-posta istemcisiyle son derece özelleştirilebilir tarayıcı.", "zh-CN": "高度可定制的浏览器，内置标签页工具、笔记和邮件客户端。" }
+    },
+    {
+      "id": "opera", "winget": "Opera.Opera", "name": "Opera", "category": "browser",
+      "description": { "en": "Browser with a built-in ad blocker and messengers in the sidebar.", "pt-BR": "Navegador com bloqueador de anúncios embutido e mensageiros na barra lateral.", "es": "Navegador con bloqueador de anuncios integrado y mensajería en la barra lateral.", "fr": "Navigateur avec bloqueur de publicités intégré et messageries dans la barre latérale.", "de": "Browser mit integriertem Werbeblocker und Messengern in der Seitenleiste.", "ru": "Браузер со встроенным блокировщиком рекламы и мессенджерами на боковой панели.", "tr": "Yerleşik reklam engelleyicisi ve kenar çubuğunda mesajlaşma uygulamaları olan tarayıcı.", "zh-CN": "内置广告拦截、侧边栏集成即时通讯的浏览器。" }
+    },
+    {
+      "id": "discord", "winget": "Discord.Discord", "name": "Discord", "category": "chat",
+      "description": { "en": "Voice, video and text chat for friends, gaming groups and communities.", "pt-BR": "Chat de voz, vídeo e texto para amigos, grupos de jogos e comunidades.", "es": "Chat de voz, vídeo y texto para amigos, grupos de juego y comunidades.", "fr": "Discussions vocales, vidéo et écrites pour les amis, les groupes de jeu et les communautés.", "de": "Sprach-, Video- und Textchat für Freunde, Gaming-Gruppen und Communitys.", "ru": "Голосовой, видео- и текстовый чат для друзей, игровых групп и сообществ.", "tr": "Arkadaşlar, oyun grupları ve topluluklar için sesli, görüntülü ve yazılı sohbet.", "zh-CN": "面向好友、游戏群组和社区的语音、视频和文字聊天。" }
+    },
+    {
+      "id": "telegram", "winget": "Telegram.TelegramDesktop", "name": "Telegram", "category": "chat",
+      "description": { "en": "Desktop app for Telegram, the cloud-based messenger.", "pt-BR": "Aplicativo para computador do Telegram, o mensageiro na nuvem.", "es": "Aplicación de escritorio de Telegram, la mensajería en la nube.", "fr": "Application de bureau de Telegram, la messagerie dans le cloud.", "de": "Desktop-App für Telegram, den cloudbasierten Messenger.", "ru": "Настольное приложение Telegram, облачного мессенджера.", "tr": "Bulut tabanlı mesajlaşma uygulaması Telegram'ın masaüstü sürümü.", "zh-CN": "云端即时通讯工具 Telegram 的桌面版。" }
+    },
+    {
+      "id": "signal", "winget": "OpenWhisperSystems.Signal", "name": "Signal", "category": "chat",
+      "description": { "en": "Private messenger with end-to-end encryption, linked to the app on your phone.", "pt-BR": "Mensageiro privado com criptografia de ponta a ponta, vinculado ao app do celular.", "es": "Mensajería privada con cifrado de extremo a extremo, vinculada a la aplicación del móvil.", "fr": "Messagerie privée chiffrée de bout en bout, liée à l'application de votre téléphone.", "de": "Privater Messenger mit Ende-zu-Ende-Verschlüsselung, verknüpft mit der App auf Ihrem Handy.", "ru": "Защищённый мессенджер со сквозным шифрованием, связанный с приложением на телефоне.", "tr": "Telefonunuzdaki uygulamaya bağlanan, uçtan uca şifreli özel mesajlaşma uygulaması.", "zh-CN": "端到端加密的私密通讯工具，与手机上的应用关联使用。" }
+    },
+    {
+      "id": "zoom", "winget": "Zoom.Zoom", "name": "Zoom", "category": "chat",
+      "description": { "en": "Video meetings and calls; the free plan covers short meetings.", "pt-BR": "Reuniões e chamadas de vídeo; o plano gratuito cobre reuniões curtas.", "es": "Reuniones y llamadas de vídeo; el plan gratuito cubre reuniones cortas.", "fr": "Réunions et appels vidéo ; l'offre gratuite couvre les réunions courtes.", "de": "Videokonferenzen und Anrufe; der kostenlose Tarif deckt kurze Meetings ab.", "ru": "Видеовстречи и звонки; бесплатный тариф подходит для коротких встреч.", "tr": "Görüntülü toplantılar ve aramalar; ücretsiz plan kısa toplantıları kapsar.", "zh-CN": "视频会议和通话；免费版适合短时会议。" }
+    },
+    {
+      "id": "slack", "winget": "SlackTechnologies.Slack", "name": "Slack", "category": "chat",
+      "description": { "en": "Team chat organized in channels, used by many companies.", "pt-BR": "Chat de equipe organizado em canais, usado por muitas empresas.", "es": "Chat de equipo organizado en canales, usado por muchas empresas.", "fr": "Messagerie d'équipe organisée en canaux, utilisée par de nombreuses entreprises.", "de": "Team-Chat mit Kanälen, in vielen Unternehmen im Einsatz.", "ru": "Командный чат с каналами, которым пользуются многие компании.", "tr": "Kanallar halinde düzenlenen, birçok şirketin kullandığı ekip sohbeti.", "zh-CN": "按频道组织的团队聊天工具，许多公司都在使用。" }
+    },
+    {
+      "id": "thunderbird", "winget": "Mozilla.Thunderbird", "name": "Thunderbird", "category": "chat",
+      "description": { "en": "Free email client from Mozilla, with calendar and contacts.", "pt-BR": "Cliente de e-mail gratuito da Mozilla, com agenda e contatos.", "es": "Cliente de correo gratuito de Mozilla, con calendario y contactos.", "fr": "Client de messagerie gratuit de Mozilla, avec agenda et contacts.", "de": "Kostenloses E-Mail-Programm von Mozilla mit Kalender und Kontakten.", "ru": "Бесплатный почтовый клиент от Mozilla с календарём и контактами.", "tr": "Mozilla'nın takvim ve kişiler içeren ücretsiz e-posta istemcisi.", "zh-CN": "Mozilla 出品的免费邮件客户端，带日历和联系人。" }
+    },
+    {
+      "id": "vlc", "winget": "VideoLAN.VLC", "name": "VLC media player", "category": "media",
+      "description": { "en": "Plays almost any video or audio file, no extra codecs needed.", "pt-BR": "Reproduz quase qualquer arquivo de vídeo ou áudio, sem precisar de codecs extras.", "es": "Reproduce casi cualquier archivo de vídeo o audio, sin códecs adicionales.", "fr": "Lit presque tous les fichiers vidéo et audio, sans codec supplémentaire.", "de": "Spielt fast jede Video- oder Audiodatei ab, ohne zusätzliche Codecs.", "ru": "Воспроизводит почти любые видео- и аудиофайлы без дополнительных кодеков.", "tr": "Ek codec gerektirmeden neredeyse her video ve ses dosyasını oynatır.", "zh-CN": "几乎能播放所有音视频文件，无需额外安装解码器。" }
+    },
+    {
+      "id": "mpc-hc", "winget": "clsid2.mpc-hc", "name": "MPC-HC", "category": "media",
+      "description": { "en": "Lightweight, classic video player for Windows.", "pt-BR": "Reprodutor de vídeo leve e clássico para Windows.", "es": "Reproductor de vídeo ligero y clásico para Windows.", "fr": "Lecteur vidéo léger et classique pour Windows.", "de": "Schlanker, klassischer Videoplayer für Windows.", "ru": "Лёгкий классический видеоплеер для Windows.", "tr": "Windows için hafif, klasik video oynatıcı.", "zh-CN": "轻量、经典的 Windows 视频播放器。" }
+    },
+    {
+      "id": "foobar2000", "winget": "PeterPawlowski.foobar2000", "name": "foobar2000", "category": "media",
+      "description": { "en": "Lightweight audio player for organizing and playing a music library.", "pt-BR": "Reprodutor de áudio leve para organizar e ouvir sua coleção de músicas.", "es": "Reproductor de audio ligero para organizar y escuchar tu colección de música.", "fr": "Lecteur audio léger pour organiser et écouter votre bibliothèque musicale.", "de": "Schlanker Audioplayer zum Verwalten und Abspielen Ihrer Musiksammlung.", "ru": "Лёгкий аудиоплеер для упорядочивания и прослушивания музыкальной коллекции.", "tr": "Müzik arşivinizi düzenlemek ve dinlemek için hafif ses oynatıcı.", "zh-CN": "轻量的音频播放器，用于整理和播放音乐库。" }
+    },
+    {
+      "id": "handbrake", "winget": "HandBrake.HandBrake", "name": "HandBrake", "category": "media",
+      "description": { "en": "Converts videos to other formats and sizes, for phones or to save space.", "pt-BR": "Converte vídeos para outros formatos e tamanhos, para o celular ou para economizar espaço.", "es": "Convierte vídeos a otros formatos y tamaños, para el móvil o para ahorrar espacio.", "fr": "Convertit des vidéos dans d'autres formats et tailles, pour le téléphone ou pour gagner de la place.", "de": "Wandelt Videos in andere Formate und Größen um, etwa fürs Handy oder um Platz zu sparen.", "ru": "Конвертирует видео в другие форматы и размеры: для телефона или ради экономии места.", "tr": "Videoları telefon için ya da yer kazanmak için başka biçim ve boyutlara dönüştürür.", "zh-CN": "将视频转换为其他格式和尺寸，适合手机播放或节省空间。" }
+    },
+    {
+      "id": "kodi", "winget": "XBMCFoundation.Kodi", "name": "Kodi", "category": "media",
+      "description": { "en": "Media center for watching your movies, series and music on the TV or PC.", "pt-BR": "Central de mídia para assistir a seus filmes, séries e músicas na TV ou no PC.", "es": "Centro multimedia para ver tus películas, series y música en la tele o el PC.", "fr": "Centre multimédia pour regarder vos films, séries et musiques sur la télé ou le PC.", "de": "Mediacenter für Ihre Filme, Serien und Musik auf dem Fernseher oder PC.", "ru": "Медиацентр для просмотра ваших фильмов, сериалов и музыки на телевизоре или ПК.", "tr": "Filmlerinizi, dizilerinizi ve müziğinizi TV'de veya bilgisayarda izlemek için medya merkezi.", "zh-CN": "在电视或电脑上观看你的电影、剧集和音乐的媒体中心。" }
+    },
+    {
+      "id": "steam", "winget": "Valve.Steam", "name": "Steam", "category": "games",
+      "description": { "en": "Valve's store and launcher, home to most PC games.", "pt-BR": "Loja e inicializador da Valve, onde está a maioria dos jogos de PC.", "es": "Tienda y lanzador de Valve, donde está la mayoría de los juegos de PC.", "fr": "Boutique et lanceur de Valve, où se trouvent la plupart des jeux PC.", "de": "Shop und Launcher von Valve, mit den meisten PC-Spielen.", "ru": "Магазин и лаунчер от Valve, где есть большинство игр для ПК.", "tr": "PC oyunlarının çoğunu barındıran Valve'ın mağazası ve başlatıcısı.", "zh-CN": "Valve 的游戏商店和启动器，收录了大多数 PC 游戏。" }
+    },
+    {
+      "id": "epicgames", "winget": "EpicGames.EpicGamesLauncher", "name": "Epic Games Launcher", "category": "games",
+      "description": { "en": "The Epic Games store, with free games every week.", "pt-BR": "A loja da Epic Games, com jogos grátis toda semana.", "es": "La tienda de Epic Games, con juegos gratis cada semana.", "fr": "La boutique d'Epic Games, avec des jeux gratuits chaque semaine.", "de": "Der Shop von Epic Games mit wöchentlichen Gratisspielen.", "ru": "Магазин Epic Games с бесплатными играми каждую неделю.", "tr": "Her hafta ücretsiz oyunlar sunan Epic Games mağazası.", "zh-CN": "Epic Games 游戏商店，每周提供免费游戏。" }
+    },
+    {
+      "id": "gog", "winget": "GOG.Galaxy", "name": "GOG GALAXY", "category": "games",
+      "description": { "en": "GOG's launcher for DRM-free games, which can also gather your other libraries.", "pt-BR": "Inicializador da GOG, de jogos sem DRM, que também reúne suas outras bibliotecas.", "es": "Lanzador de GOG, de juegos sin DRM, que también reúne tus otras bibliotecas.", "fr": "Lanceur de GOG pour des jeux sans DRM, qui regroupe aussi vos autres bibliothèques.", "de": "Launcher von GOG für DRM-freie Spiele, der auch Ihre anderen Bibliotheken bündelt.", "ru": "Лаунчер GOG для игр без DRM, который также объединяет другие ваши библиотеки.", "tr": "DRM'siz oyunlar için GOG başlatıcısı; diğer kütüphanelerinizi de bir araya getirir.", "zh-CN": "GOG 的启动器，提供无 DRM 游戏，也能汇总你的其他游戏库。" }
+    },
+    {
+      "id": "eaapp", "winget": "ElectronicArts.EADesktop", "name": "EA app", "category": "games",
+      "description": { "en": "Electronic Arts launcher, needed to play EA games on PC.", "pt-BR": "Inicializador da Electronic Arts, necessário para jogar os jogos da EA no PC.", "es": "Lanzador de Electronic Arts, necesario para jugar a los juegos de EA en el PC.", "fr": "Lanceur d'Electronic Arts, nécessaire pour jouer aux jeux EA sur PC.", "de": "Launcher von Electronic Arts, nötig für EA-Spiele auf dem PC.", "ru": "Лаунчер Electronic Arts, нужный для игр EA на ПК.", "tr": "PC'de EA oyunlarını oynamak için gereken Electronic Arts başlatıcısı.", "zh-CN": "Electronic Arts 的启动器，在 PC 上玩 EA 游戏需要它。" }
+    },
+    {
+      "id": "ubisoft", "winget": "Ubisoft.Connect", "name": "Ubisoft Connect", "category": "games",
+      "description": { "en": "Ubisoft launcher, needed to play Ubisoft games on PC.", "pt-BR": "Inicializador da Ubisoft, necessário para jogar os jogos da Ubisoft no PC.", "es": "Lanzador de Ubisoft, necesario para jugar a los juegos de Ubisoft en el PC.", "fr": "Lanceur d'Ubisoft, nécessaire pour jouer aux jeux Ubisoft sur PC.", "de": "Launcher von Ubisoft, nötig für Ubisoft-Spiele auf dem PC.", "ru": "Лаунчер Ubisoft, нужный для игр Ubisoft на ПК.", "tr": "PC'de Ubisoft oyunlarını oynamak için gereken Ubisoft başlatıcısı.", "zh-CN": "育碧的启动器，在 PC 上玩育碧游戏需要它。" }
+    },
+    {
+      "id": "playnite", "winget": "Playnite.Playnite", "name": "Playnite", "category": "games",
+      "description": { "en": "Open-source app that gathers the games from every launcher in one library.", "pt-BR": "App de código aberto que reúne os jogos de todos os inicializadores em uma só biblioteca.", "es": "Aplicación de código abierto que reúne los juegos de todos los lanzadores en una sola biblioteca.", "fr": "Application open source qui regroupe les jeux de tous vos lanceurs dans une seule bibliothèque.", "de": "Quelloffene App, die die Spiele aus allen Launchern in einer Bibliothek sammelt.", "ru": "Приложение с открытым исходным кодом, собирающее игры из всех лаунчеров в одну библиотеку.", "tr": "Tüm başlatıcılardaki oyunları tek bir kütüphanede toplayan açık kaynaklı uygulama.", "zh-CN": "开源应用，把各个启动器里的游戏汇总到一个游戏库。" }
+    },
+    {
+      "id": "7zip", "winget": "7zip.7zip", "name": "7-Zip", "category": "utilities",
+      "description": { "en": "Compresses and extracts ZIP and 7z files, and opens RAR and many other formats.", "pt-BR": "Compacta e extrai arquivos ZIP e 7z, e abre RAR e muitos outros formatos.", "es": "Comprime y extrae archivos ZIP y 7z, y abre RAR y muchos otros formatos.", "fr": "Compresse et extrait les fichiers ZIP et 7z, et ouvre les RAR et bien d'autres formats.", "de": "Packt und entpackt ZIP- und 7z-Dateien und öffnet RAR und viele weitere Formate.", "ru": "Упаковывает и распаковывает ZIP и 7z, а также открывает RAR и многие другие форматы.", "tr": "ZIP ve 7z dosyalarını sıkıştırır ve açar; RAR ile birçok başka biçimi de açar.", "zh-CN": "压缩和解压 ZIP、7z 文件，还能打开 RAR 等多种格式。" }
+    },
+    {
+      "id": "powertoys", "winget": "Microsoft.PowerToys", "name": "PowerToys", "category": "utilities",
+      "description": { "en": "Microsoft's free extras for Windows: window layouts, a quick launcher, a color picker and more.", "pt-BR": "Extras gratuitos da Microsoft para o Windows: layouts de janelas, inicializador rápido, seletor de cores e mais.", "es": "Extras gratuitos de Microsoft para Windows: diseños de ventanas, lanzador rápido, selector de color y más.", "fr": "Outils gratuits de Microsoft pour Windows : dispositions de fenêtres, lanceur rapide, pipette de couleurs et plus.", "de": "Kostenlose Zusatzwerkzeuge von Microsoft für Windows: Fensterlayouts, Schnellstarter, Farbwähler und mehr.", "ru": "Бесплатные дополнения Microsoft для Windows: раскладки окон, быстрый запуск, пипетка и многое другое.", "tr": "Microsoft'un Windows için ücretsiz ekleri: pencere düzenleri, hızlı başlatıcı, renk seçici ve dahası.", "zh-CN": "Microsoft 为 Windows 提供的免费增强工具：窗口布局、快速启动器、取色器等。" }
+    },
+    {
+      "id": "everything", "winget": "voidtools.Everything", "name": "Everything", "category": "utilities",
+      "description": { "en": "Finds any file on your PC by name, instantly.", "pt-BR": "Encontra qualquer arquivo do PC pelo nome, na hora.", "es": "Encuentra al instante cualquier archivo del PC por su nombre.", "fr": "Retrouve instantanément n'importe quel fichier du PC par son nom.", "de": "Findet jede Datei auf Ihrem PC sofort anhand des Namens.", "ru": "Мгновенно находит любой файл на компьютере по имени.", "tr": "Bilgisayarınızdaki herhangi bir dosyayı adına göre anında bulur.", "zh-CN": "按文件名瞬间找到电脑上的任何文件。" }
+    },
+    {
+      "id": "sharex", "winget": "ShareX.ShareX", "name": "ShareX", "category": "utilities",
+      "description": { "en": "Takes screenshots and screen recordings, with tools to edit and share them.", "pt-BR": "Faz capturas e gravações de tela, com ferramentas para editar e compartilhar.", "es": "Hace capturas y grabaciones de pantalla, con herramientas para editar y compartir.", "fr": "Réalise des captures et des enregistrements d'écran, avec des outils d'édition et de partage.", "de": "Erstellt Screenshots und Bildschirmaufnahmen, mit Werkzeugen zum Bearbeiten und Teilen.", "ru": "Делает снимки и записи экрана, с инструментами для правки и публикации.", "tr": "Düzenleme ve paylaşma araçlarıyla ekran görüntüsü alır ve ekran kaydı yapar.", "zh-CN": "截图和录屏工具，附带编辑和分享功能。" }
+    },
+    {
+      "id": "windirstat", "winget": "WinDirStat.WinDirStat", "name": "WinDirStat", "category": "utilities",
+      "description": { "en": "Shows what takes up space on your disks, as a map of files and folders.", "pt-BR": "Mostra o que ocupa espaço nos discos, num mapa de arquivos e pastas.", "es": "Muestra qué ocupa espacio en los discos, con un mapa de archivos y carpetas.", "fr": "Montre ce qui occupe de la place sur vos disques, sous forme de carte des fichiers et dossiers.", "de": "Zeigt als Karte aus Dateien und Ordnern, was auf Ihren Laufwerken Platz belegt.", "ru": "Показывает, что занимает место на дисках, в виде карты файлов и папок.", "tr": "Disklerinizde neyin yer kapladığını dosya ve klasör haritası olarak gösterir.", "zh-CN": "以文件和文件夹地图的形式显示磁盘空间被什么占用。" }
+    },
+    {
+      "id": "keepassxc", "winget": "KeePassXCTeam.KeePassXC", "name": "KeePassXC", "category": "utilities",
+      "description": { "en": "Password manager that keeps your passwords in an encrypted file on your PC.", "pt-BR": "Gerenciador de senhas que guarda suas senhas num arquivo criptografado no PC.", "es": "Gestor de contraseñas que guarda tus contraseñas en un archivo cifrado en el PC.", "fr": "Gestionnaire de mots de passe qui les garde dans un fichier chiffré sur votre PC.", "de": "Passwortmanager, der Ihre Passwörter in einer verschlüsselten Datei auf dem PC speichert.", "ru": "Менеджер паролей, хранящий ваши пароли в зашифрованном файле на компьютере.", "tr": "Parolalarınızı bilgisayarınızda şifreli bir dosyada saklayan parola yöneticisi.", "zh-CN": "密码管理器，把你的密码保存在电脑上的加密文件中。" }
+    },
+    {
+      "id": "bitwarden", "winget": "Bitwarden.Bitwarden", "name": "Bitwarden", "category": "utilities",
+      "description": { "en": "Open-source password manager that syncs across your devices.", "pt-BR": "Gerenciador de senhas de código aberto que sincroniza entre seus dispositivos.", "es": "Gestor de contraseñas de código abierto que se sincroniza entre tus dispositivos.", "fr": "Gestionnaire de mots de passe open source, synchronisé entre vos appareils.", "de": "Quelloffener Passwortmanager, der zwischen Ihren Geräten synchronisiert.", "ru": "Менеджер паролей с открытым исходным кодом и синхронизацией между устройствами.", "tr": "Cihazlarınız arasında eşitlenen açık kaynaklı parola yöneticisi.", "zh-CN": "开源密码管理器，可在多台设备间同步。" }
+    },
+    {
+      "id": "crystaldiskinfo", "winget": "CrystalDewWorld.CrystalDiskInfo", "name": "CrystalDiskInfo", "category": "utilities",
+      "description": { "en": "Shows the health and temperature of your hard drives and SSDs.", "pt-BR": "Mostra a saúde e a temperatura dos seus HDs e SSDs.", "es": "Muestra el estado de salud y la temperatura de tus discos duros y SSD.", "fr": "Affiche l'état de santé et la température de vos disques durs et SSD.", "de": "Zeigt Zustand und Temperatur Ihrer Festplatten und SSDs.", "ru": "Показывает состояние и температуру жёстких дисков и SSD.", "tr": "Sabit disklerinizin ve SSD'lerinizin sağlığını ve sıcaklığını gösterir.", "zh-CN": "显示机械硬盘和固态硬盘的健康状况与温度。" }
+    },
+    {
+      "id": "hwinfo", "winget": "REALiX.HWiNFO", "name": "HWiNFO", "category": "utilities",
+      "description": { "en": "Detailed hardware information and live sensors: temperatures, clock speeds and fans.", "pt-BR": "Informações detalhadas do hardware e sensores ao vivo: temperaturas, frequências e ventoinhas.", "es": "Información detallada del hardware y sensores en tiempo real: temperaturas, frecuencias y ventiladores.", "fr": "Informations détaillées sur le matériel et capteurs en direct : températures, fréquences et ventilateurs.", "de": "Ausführliche Hardware-Infos und Live-Sensoren: Temperaturen, Taktraten und Lüfter.", "ru": "Подробные сведения об оборудовании и датчики в реальном времени: температуры, частоты и вентиляторы.", "tr": "Ayrıntılı donanım bilgisi ve canlı sensörler: sıcaklıklar, saat hızları ve fanlar.", "zh-CN": "详细的硬件信息和实时传感器数据：温度、频率和风扇。" }
+    },
+    {
+      "id": "rufus", "winget": "Rufus.Rufus", "name": "Rufus", "category": "utilities",
+      "description": { "en": "Creates bootable USB drives from Windows or Linux ISO images.", "pt-BR": "Cria pendrives de inicialização a partir de imagens ISO do Windows ou do Linux.", "es": "Crea memorias USB de arranque a partir de imágenes ISO de Windows o Linux.", "fr": "Crée des clés USB amorçables à partir d'images ISO de Windows ou de Linux.", "de": "Erstellt bootfähige USB-Sticks aus ISO-Abbildern von Windows oder Linux.", "ru": "Создаёт загрузочные флешки из ISO-образов Windows или Linux.", "tr": "Windows veya Linux ISO kalıplarından önyüklenebilir USB bellekler oluşturur.", "zh-CN": "用 Windows 或 Linux 的 ISO 镜像制作可启动 U 盘。" }
+    },
+    {
+      "id": "localsend", "winget": "LocalSend.LocalSend", "name": "LocalSend", "category": "utilities",
+      "description": { "en": "Sends files to nearby phones and computers over your Wi-Fi, no internet needed.", "pt-BR": "Envia arquivos para celulares e computadores próximos pela sua rede Wi-Fi, sem internet.", "es": "Envía archivos a móviles y ordenadores cercanos por tu red wifi, sin internet.", "fr": "Envoie des fichiers aux téléphones et ordinateurs proches via votre Wi-Fi, sans internet.", "de": "Sendet Dateien über Ihr WLAN an Handys und Computer in der Nähe, ganz ohne Internet.", "ru": "Передаёт файлы на ближайшие телефоны и компьютеры по Wi-Fi, без интернета.", "tr": "Dosyaları internet gerekmeden Wi-Fi üzerinden yakındaki telefon ve bilgisayarlara gönderir.", "zh-CN": "通过 Wi-Fi 向附近的手机和电脑发送文件，无需联网。" }
+    },
+    {
+      "id": "libreoffice", "winget": "TheDocumentFoundation.LibreOffice", "name": "LibreOffice", "category": "work",
+      "description": { "en": "Free office suite with a word processor, spreadsheets and presentations, compatible with Microsoft Office files.", "pt-BR": "Pacote de escritório gratuito com editor de texto, planilhas e apresentações, compatível com arquivos do Microsoft Office.", "es": "Suite ofimática gratuita con procesador de textos, hojas de cálculo y presentaciones, compatible con archivos de Microsoft Office.", "fr": "Suite bureautique gratuite avec traitement de texte, tableur et présentations, compatible avec les fichiers Microsoft Office.", "de": "Kostenloses Office-Paket mit Textverarbeitung, Tabellen und Präsentationen, kompatibel mit Microsoft-Office-Dateien.", "ru": "Бесплатный офисный пакет с текстовым редактором, таблицами и презентациями, совместимый с файлами Microsoft Office.", "tr": "Kelime işlemci, hesap tablosu ve sunum içeren, Microsoft Office dosyalarıyla uyumlu ücretsiz ofis paketi.", "zh-CN": "免费办公套件，包含文字处理、电子表格和演示文稿，兼容 Microsoft Office 文件。" }
+    },
+    {
+      "id": "onlyoffice", "winget": "ONLYOFFICE.DesktopEditors", "name": "ONLYOFFICE", "category": "work",
+      "description": { "en": "Office suite that looks like Microsoft Office, for documents, spreadsheets and slides.", "pt-BR": "Pacote de escritório com visual parecido com o Microsoft Office, para documentos, planilhas e apresentações.", "es": "Suite ofimática con un aspecto parecido a Microsoft Office, para documentos, hojas de cálculo y presentaciones.", "fr": "Suite bureautique à l'apparence proche de Microsoft Office, pour documents, tableurs et présentations.", "de": "Office-Paket mit einer Oberfläche wie Microsoft Office, für Dokumente, Tabellen und Folien.", "ru": "Офисный пакет с интерфейсом в стиле Microsoft Office для документов, таблиц и презентаций.", "tr": "Belgeler, hesap tabloları ve sunumlar için Microsoft Office'e benzeyen ofis paketi.", "zh-CN": "界面接近 Microsoft Office 的办公套件，可处理文档、表格和幻灯片。" }
+    },
+    {
+      "id": "sumatrapdf", "winget": "SumatraPDF.SumatraPDF", "name": "SumatraPDF", "category": "work",
+      "description": { "en": "Small, fast reader for PDFs, e-books and comics.", "pt-BR": "Leitor pequeno e rápido de PDF, e-books e quadrinhos.", "es": "Lector pequeño y rápido de PDF, libros electrónicos y cómics.", "fr": "Lecteur léger et rapide de PDF, livres numériques et bandes dessinées.", "de": "Kleiner, schneller Reader für PDFs, E-Books und Comics.", "ru": "Небольшая и быстрая программа для чтения PDF, электронных книг и комиксов.", "tr": "PDF, e-kitap ve çizgi romanlar için küçük ve hızlı okuyucu.", "zh-CN": "小巧快速的 PDF、电子书和漫画阅读器。" }
+    },
+    {
+      "id": "acrobatreader", "winget": "Adobe.Acrobat.Reader.64-bit", "name": "Adobe Acrobat Reader", "category": "work",
+      "description": { "en": "Adobe's free PDF reader, for viewing, signing and filling in forms.", "pt-BR": "O leitor de PDF gratuito da Adobe, para ler, assinar e preencher formulários.", "es": "El lector de PDF gratuito de Adobe, para ver, firmar y rellenar formularios.", "fr": "Le lecteur PDF gratuit d'Adobe, pour lire, signer et remplir des formulaires.", "de": "Der kostenlose PDF-Reader von Adobe zum Lesen, Unterschreiben und Ausfüllen von Formularen.", "ru": "Бесплатная программа Adobe для просмотра и подписи PDF и заполнения форм.", "tr": "Adobe'nin PDF görüntüleme, imzalama ve form doldurma için ücretsiz okuyucusu.", "zh-CN": "Adobe 的免费 PDF 阅读器，可查看、签署和填写表单。" }
+    },
+    {
+      "id": "notepadplusplus", "winget": "Notepad++.Notepad++", "name": "Notepad++", "category": "work",
+      "description": { "en": "Text and code editor with tabs, syntax highlighting and search across files.", "pt-BR": "Editor de texto e código com abas, realce de sintaxe e busca em vários arquivos.", "es": "Editor de texto y código con pestañas, resaltado de sintaxis y búsqueda en varios archivos.", "fr": "Éditeur de texte et de code avec onglets, coloration syntaxique et recherche dans plusieurs fichiers.", "de": "Text- und Code-Editor mit Tabs, Syntaxhervorhebung und Suche über mehrere Dateien.", "ru": "Редактор текста и кода с вкладками, подсветкой синтаксиса и поиском по файлам.", "tr": "Sekmeli, söz dizimi vurgulamalı ve dosyalar arasında arama yapabilen metin ve kod düzenleyici.", "zh-CN": "带标签页、语法高亮和跨文件搜索的文本与代码编辑器。" }
+    },
+    {
+      "id": "obsidian", "winget": "Obsidian.Obsidian", "name": "Obsidian", "category": "work",
+      "description": { "en": "Notes app that keeps everything as plain text files on your PC, with links between notes.", "pt-BR": "App de anotações que guarda tudo em arquivos de texto no seu PC, com links entre as notas.", "es": "Aplicación de notas que guarda todo en archivos de texto en tu PC, con enlaces entre notas.", "fr": "Application de notes qui garde tout en fichiers texte sur votre PC, avec des liens entre les notes.", "de": "Notiz-App, die alles als Textdateien auf Ihrem PC speichert, mit Links zwischen den Notizen.", "ru": "Приложение для заметок, которое хранит всё в текстовых файлах на компьютере и связывает заметки ссылками.", "tr": "Her şeyi bilgisayarınızda düz metin dosyaları olarak saklayan, notlar arası bağlantılı not uygulaması.", "zh-CN": "笔记应用，所有内容都以纯文本文件保存在你的电脑上，笔记之间可以互相链接。" }
+    },
+    {
+      "id": "joplin", "winget": "Joplin.Joplin", "name": "Joplin", "category": "work",
+      "description": { "en": "Open-source notes and to-do app, with optional encrypted sync.", "pt-BR": "App de anotações e tarefas de código aberto, com sincronização criptografada opcional.", "es": "Aplicación de notas y tareas de código abierto, con sincronización cifrada opcional.", "fr": "Application open source de notes et de tâches, avec synchronisation chiffrée en option.", "de": "Quelloffene Notiz- und Aufgaben-App mit optionaler verschlüsselter Synchronisierung.", "ru": "Приложение с открытым исходным кодом для заметок и задач с необязательной зашифрованной синхронизацией.", "tr": "İsteğe bağlı şifreli eşitleme sunan açık kaynaklı not ve yapılacaklar uygulaması.", "zh-CN": "开源笔记和待办应用，可选加密同步。" }
+    },
+    {
+      "id": "vscode", "winget": "Microsoft.VisualStudioCode", "name": "Visual Studio Code", "category": "dev",
+      "description": { "en": "Microsoft's code editor, with extensions for almost every language.", "pt-BR": "Editor de código da Microsoft, com extensões para quase todas as linguagens.", "es": "Editor de código de Microsoft, con extensiones para casi todos los lenguajes.", "fr": "Éditeur de code de Microsoft, avec des extensions pour presque tous les langages.", "de": "Code-Editor von Microsoft mit Erweiterungen für fast jede Sprache.", "ru": "Редактор кода от Microsoft с расширениями почти для любого языка.", "tr": "Microsoft'un neredeyse her dil için uzantıları olan kod düzenleyicisi.", "zh-CN": "Microsoft 的代码编辑器，扩展几乎支持所有编程语言。" }
+    },
+    {
+      "id": "git", "winget": "Git.Git", "name": "Git", "category": "dev",
+      "description": { "en": "Version control for code, with Git Bash.", "pt-BR": "Controle de versão para código, com o Git Bash.", "es": "Control de versiones para código, con Git Bash.", "fr": "Gestion de versions pour le code, avec Git Bash.", "de": "Versionsverwaltung für Code, mit Git Bash.", "ru": "Система контроля версий для кода, с Git Bash.", "tr": "Git Bash ile birlikte gelen kod sürüm denetimi.", "zh-CN": "代码版本控制工具，附带 Git Bash。" }
+    },
+    {
+      "id": "githubdesktop", "winget": "GitHub.GitHubDesktop", "name": "GitHub Desktop", "category": "dev",
+      "description": { "en": "Work with Git and GitHub repositories without the command line.", "pt-BR": "Trabalhe com repositórios Git e GitHub sem usar a linha de comando.", "es": "Trabaja con repositorios de Git y GitHub sin la línea de comandos.", "fr": "Travaillez avec des dépôts Git et GitHub sans ligne de commande.", "de": "Mit Git- und GitHub-Repositorys arbeiten, ganz ohne Kommandozeile.", "ru": "Работа с репозиториями Git и GitHub без командной строки.", "tr": "Komut satırı kullanmadan Git ve GitHub depolarıyla çalışın.", "zh-CN": "无需命令行即可使用 Git 和 GitHub 仓库。" }
+    },
+    {
+      "id": "python", "winget": "Python.Python.3.14", "name": "Python 3.14", "category": "dev",
+      "description": { "en": "The Python programming language, version 3.14.", "pt-BR": "A linguagem de programação Python, versão 3.14.", "es": "El lenguaje de programación Python, versión 3.14.", "fr": "Le langage de programmation Python, version 3.14.", "de": "Die Programmiersprache Python, Version 3.14.", "ru": "Язык программирования Python, версия 3.14.", "tr": "Python programlama dili, 3.14 sürümü.", "zh-CN": "Python 编程语言，3.14 版。" }
+    },
+    {
+      "id": "nodejs", "winget": "OpenJS.NodeJS.LTS", "name": "Node.js LTS", "category": "dev",
+      "description": { "en": "JavaScript runtime with npm, in its long-term support version.", "pt-BR": "Ambiente de execução JavaScript com o npm, na versão de suporte longo (LTS).", "es": "Entorno de ejecución de JavaScript con npm, en la versión de soporte a largo plazo (LTS).", "fr": "Environnement d'exécution JavaScript avec npm, en version à support long terme (LTS).", "de": "JavaScript-Laufzeitumgebung mit npm, in der Version mit Langzeitsupport (LTS).", "ru": "Среда выполнения JavaScript с npm, версия с долгосрочной поддержкой (LTS).", "tr": "npm ile birlikte gelen JavaScript çalışma ortamı, uzun süreli destek (LTS) sürümü.", "zh-CN": "带 npm 的 JavaScript 运行环境，长期支持（LTS）版本。" }
+    },
+    {
+      "id": "windowsterminal", "winget": "Microsoft.WindowsTerminal", "name": "Windows Terminal", "category": "dev",
+      "description": { "en": "Microsoft's modern terminal, with tabs for PowerShell, Command Prompt and WSL.", "pt-BR": "Terminal moderno da Microsoft, com abas para PowerShell, Prompt de Comando e WSL.", "es": "Terminal moderno de Microsoft, con pestañas para PowerShell, Símbolo del sistema y WSL.", "fr": "Terminal moderne de Microsoft, avec des onglets pour PowerShell, l'invite de commandes et WSL.", "de": "Modernes Terminal von Microsoft mit Tabs für PowerShell, Eingabeaufforderung und WSL.", "ru": "Современный терминал Microsoft с вкладками для PowerShell, командной строки и WSL.", "tr": "PowerShell, Komut İstemi ve WSL için sekmeleri olan, Microsoft'un modern terminali.", "zh-CN": "Microsoft 的现代终端，可在标签页中使用 PowerShell、命令提示符和 WSL。" }
+    },
+    {
+      "id": "powershell", "winget": "Microsoft.PowerShell", "name": "PowerShell 7", "category": "dev",
+      "description": { "en": "The newest PowerShell, which runs alongside the Windows PowerShell built into Windows.", "pt-BR": "O PowerShell mais recente, que funciona ao lado do Windows PowerShell que já vem no Windows.", "es": "El PowerShell más reciente, que funciona junto al Windows PowerShell incluido en Windows.", "fr": "Le PowerShell le plus récent, qui s'installe à côté du Windows PowerShell intégré à Windows.", "de": "Das neueste PowerShell, das neben dem in Windows enthaltenen Windows PowerShell läuft.", "ru": "Новейшая версия PowerShell, работающая рядом со встроенным в Windows Windows PowerShell.", "tr": "Windows'ta yerleşik gelen Windows PowerShell ile yan yana çalışan en yeni PowerShell.", "zh-CN": "最新版 PowerShell，可与 Windows 自带的 Windows PowerShell 并存。" }
+    },
+    {
+      "id": "winmerge", "winget": "WinMerge.WinMerge", "name": "WinMerge", "category": "dev",
+      "description": { "en": "Compares and merges files and folders side by side.", "pt-BR": "Compara e mescla arquivos e pastas lado a lado.", "es": "Compara y combina archivos y carpetas en paralelo.", "fr": "Compare et fusionne des fichiers et des dossiers côte à côte.", "de": "Vergleicht Dateien und Ordner nebeneinander und führt sie zusammen.", "ru": "Сравнивает и объединяет файлы и папки, показывая их рядом.", "tr": "Dosya ve klasörleri yan yana karşılaştırır ve birleştirir.", "zh-CN": "并排比较和合并文件与文件夹。" }
+    },
+    {
+      "id": "putty", "winget": "PuTTY.PuTTY", "name": "PuTTY", "category": "dev",
+      "description": { "en": "Classic SSH and Telnet client for connecting to servers.", "pt-BR": "Cliente SSH e Telnet clássico para se conectar a servidores.", "es": "Cliente SSH y Telnet clásico para conectarse a servidores.", "fr": "Client SSH et Telnet classique pour se connecter à des serveurs.", "de": "Klassischer SSH- und Telnet-Client für die Verbindung mit Servern.", "ru": "Классический SSH- и Telnet-клиент для подключения к серверам.", "tr": "Sunuculara bağlanmak için klasik SSH ve Telnet istemcisi.", "zh-CN": "用于连接服务器的经典 SSH 和 Telnet 客户端。" }
+    },
+    {
+      "id": "gimp", "winget": "GIMP.GIMP.3", "name": "GIMP", "category": "creative",
+      "description": { "en": "Free image editor for photo retouching and graphic design.", "pt-BR": "Editor de imagens gratuito para retoque de fotos e design gráfico.", "es": "Editor de imágenes gratuito para retoque fotográfico y diseño gráfico.", "fr": "Éditeur d'images gratuit pour la retouche photo et le graphisme.", "de": "Kostenloser Bildeditor für Fotobearbeitung und Grafikdesign.", "ru": "Бесплатный графический редактор для ретуши фотографий и дизайна.", "tr": "Fotoğraf rötuşu ve grafik tasarım için ücretsiz görüntü düzenleyici.", "zh-CN": "免费的图像编辑器，用于照片修饰和平面设计。" }
+    },
+    {
+      "id": "inkscape", "winget": "Inkscape.Inkscape", "name": "Inkscape", "category": "creative",
+      "description": { "en": "Vector graphics editor for logos, illustrations and diagrams.", "pt-BR": "Editor de gráficos vetoriais para logotipos, ilustrações e diagramas.", "es": "Editor de gráficos vectoriales para logotipos, ilustraciones y diagramas.", "fr": "Éditeur de graphismes vectoriels pour logos, illustrations et schémas.", "de": "Vektorgrafik-Editor für Logos, Illustrationen und Diagramme.", "ru": "Редактор векторной графики для логотипов, иллюстраций и схем.", "tr": "Logolar, çizimler ve diyagramlar için vektör grafik düzenleyici.", "zh-CN": "矢量图形编辑器，适合制作标志、插画和图表。" }
+    },
+    {
+      "id": "krita", "winget": "KDE.Krita", "name": "Krita", "category": "creative",
+      "description": { "en": "Digital painting and drawing app, made for artists.", "pt-BR": "App de pintura e desenho digital, feito para artistas.", "es": "Aplicación de pintura y dibujo digital, pensada para artistas.", "fr": "Logiciel de peinture et de dessin numérique, conçu pour les artistes.", "de": "Programm für digitales Malen und Zeichnen, gemacht für Künstler.", "ru": "Программа для цифровой живописи и рисования, созданная для художников.", "tr": "Sanatçılar için tasarlanmış dijital boyama ve çizim uygulaması.", "zh-CN": "为画师打造的数字绘画软件。" }
+    },
+    {
+      "id": "blender", "winget": "BlenderFoundation.Blender", "name": "Blender", "category": "creative",
+      "description": { "en": "3D modeling, animation and rendering, also used for video editing.", "pt-BR": "Modelagem 3D, animação e renderização, também usado para editar vídeos.", "es": "Modelado 3D, animación y renderizado, también usado para editar vídeo.", "fr": "Modélisation 3D, animation et rendu, également utilisé pour le montage vidéo.", "de": "3D-Modellierung, Animation und Rendering, auch für den Videoschnitt.", "ru": "3D-моделирование, анимация и рендеринг, а также монтаж видео.", "tr": "3B modelleme, animasyon ve işleme; video düzenlemede de kullanılır.", "zh-CN": "3D 建模、动画和渲染软件，也可用于视频剪辑。" }
+    },
+    {
+      "id": "obs", "winget": "OBSProject.OBSStudio", "name": "OBS Studio", "category": "creative",
+      "description": { "en": "Records the screen and streams live to Twitch, YouTube and other platforms.", "pt-BR": "Grava a tela e faz transmissões ao vivo para Twitch, YouTube e outras plataformas.", "es": "Graba la pantalla y emite en directo en Twitch, YouTube y otras plataformas.", "fr": "Enregistre l'écran et diffuse en direct sur Twitch, YouTube et d'autres plateformes.", "de": "Nimmt den Bildschirm auf und streamt live zu Twitch, YouTube und anderen Plattformen.", "ru": "Записывает экран и ведёт прямые трансляции на Twitch, YouTube и другие платформы.", "tr": "Ekranı kaydeder ve Twitch, YouTube gibi platformlarda canlı yayın yapar.", "zh-CN": "录制屏幕，并直播到 Twitch、YouTube 等平台。" }
+    },
+    {
+      "id": "audacity", "winget": "Audacity.Audacity", "name": "Audacity", "category": "creative",
+      "description": { "en": "Records and edits audio, from podcasts to music.", "pt-BR": "Grava e edita áudio, de podcasts a músicas.", "es": "Graba y edita audio, desde pódcasts hasta música.", "fr": "Enregistre et monte de l'audio, des podcasts à la musique.", "de": "Nimmt Audio auf und bearbeitet es, von Podcasts bis Musik.", "ru": "Записывает и редактирует звук, от подкастов до музыки.", "tr": "Podcast'lerden müziğe kadar ses kaydeder ve düzenler.", "zh-CN": "录制和编辑音频，从播客到音乐都适用。" }
+    },
+    {
+      "id": "kdenlive", "winget": "KDE.Kdenlive", "name": "Kdenlive", "category": "creative",
+      "description": { "en": "Open-source video editor with multiple tracks, effects and transitions.", "pt-BR": "Editor de vídeo de código aberto com várias trilhas, efeitos e transições.", "es": "Editor de vídeo de código abierto con varias pistas, efectos y transiciones.", "fr": "Logiciel de montage vidéo open source, avec plusieurs pistes, effets et transitions.", "de": "Quelloffener Videoeditor mit mehreren Spuren, Effekten und Übergängen.", "ru": "Видеоредактор с открытым исходным кодом, несколькими дорожками, эффектами и переходами.", "tr": "Çok kanallı, efektler ve geçişler sunan açık kaynaklı video düzenleyici.", "zh-CN": "开源视频编辑器，支持多轨道、特效和转场。" }
+    },
+    {
+      "id": "shotcut", "winget": "Meltytech.Shotcut", "name": "Shotcut", "category": "creative",
+      "description": { "en": "Simple open-source video editor for cutting and joining clips.", "pt-BR": "Editor de vídeo simples e de código aberto para cortar e juntar trechos.", "es": "Editor de vídeo sencillo y de código abierto para cortar y unir clips.", "fr": "Logiciel de montage vidéo simple et open source pour couper et assembler des clips.", "de": "Einfacher, quelloffener Videoeditor zum Schneiden und Zusammenfügen von Clips.", "ru": "Простой видеоредактор с открытым исходным кодом для нарезки и склейки клипов.", "tr": "Klipleri kesip birleştirmek için basit, açık kaynaklı video düzenleyici.", "zh-CN": "简单的开源视频编辑器，可剪切和拼接片段。" }
+    },
+    {
+      "id": "paintdotnet", "winget": "dotPDN.PaintDotNet", "name": "Paint.NET", "category": "creative",
+      "description": { "en": "Easy image editor with layers and effects, a step up from Paint.", "pt-BR": "Editor de imagens fácil, com camadas e efeitos, um passo além do Paint.", "es": "Editor de imágenes sencillo, con capas y efectos, un paso más allá de Paint.", "fr": "Éditeur d'images simple, avec calques et effets, un cran au-dessus de Paint.", "de": "Einfacher Bildeditor mit Ebenen und Effekten, eine Stufe über Paint.", "ru": "Простой графический редактор со слоями и эффектами, следующий шаг после Paint.", "tr": "Katmanlar ve efektlerle Paint'in bir adım ötesine geçen kolay görüntü düzenleyici.", "zh-CN": "易用的图像编辑器，支持图层和特效，比 Windows 画图更强大。" }
+    }
+  ],
+  "kits": [
+    {
+      "id": "essentials",
+      "name": { "en": "Essentials", "pt-BR": "Essenciais", "es": "Imprescindibles", "fr": "Essentiels", "de": "Grundausstattung", "ru": "Самое нужное", "tr": "Temel uygulamalar", "zh-CN": "必备软件" },
+      "description": { "en": "A browser, a media player, an office suite and everyday tools for a fresh PC.", "pt-BR": "Navegador, reprodutor de mídia, pacote de escritório e ferramentas do dia a dia para um PC novo.", "es": "Navegador, reproductor multimedia, suite ofimática y herramientas del día a día para un PC nuevo.", "fr": "Un navigateur, un lecteur multimédia, une suite bureautique et des outils du quotidien pour un PC neuf.", "de": "Browser, Mediaplayer, Office-Paket und Werkzeuge für jeden Tag auf einem neuen PC.", "ru": "Браузер, медиаплеер, офисный пакет и повседневные инструменты для нового компьютера.", "tr": "Yeni bir bilgisayar için tarayıcı, medya oynatıcı, ofis paketi ve günlük araçlar.", "zh-CN": "为新电脑准备的浏览器、媒体播放器、办公套件和日常工具。" },
+      "apps": ["firefox", "7zip", "vlc", "libreoffice", "sumatrapdf", "bitwarden", "everything"]
+    },
+    {
+      "id": "gaming",
+      "name": { "en": "Gaming", "pt-BR": "Jogos", "es": "Juegos", "fr": "Jeux", "de": "Gaming", "ru": "Для игр", "tr": "Oyun", "zh-CN": "游戏" },
+      "description": { "en": "The main game stores, a launcher that gathers them all, voice chat and recording.", "pt-BR": "As principais lojas de jogos, um inicializador que reúne todas, chat de voz e gravação.", "es": "Las principales tiendas de juegos, un lanzador que las reúne todas, chat de voz y grabación.", "fr": "Les principales boutiques de jeux, un lanceur qui les regroupe, le chat vocal et l'enregistrement.", "de": "Die wichtigsten Spiele-Shops, ein Launcher, der alle bündelt, Sprachchat und Aufnahme.", "ru": "Основные игровые магазины, лаунчер, объединяющий их все, голосовой чат и запись.", "tr": "Başlıca oyun mağazaları, hepsini bir araya getiren bir başlatıcı, sesli sohbet ve kayıt.", "zh-CN": "主流游戏商店、汇总所有游戏库的启动器、语音聊天和录制工具。" },
+      "apps": ["steam", "epicgames", "gog", "playnite", "discord", "obs"]
+    },
+    {
+      "id": "work",
+      "name": { "en": "Work", "pt-BR": "Trabalho", "es": "Trabajo", "fr": "Travail", "de": "Arbeit", "ru": "Для работы", "tr": "İş", "zh-CN": "办公" },
+      "description": { "en": "Documents, email, video meetings, PDFs and notes for working on the PC.", "pt-BR": "Documentos, e-mail, reuniões por vídeo, PDFs e anotações para trabalhar no PC.", "es": "Documentos, correo, videorreuniones, PDF y notas para trabajar en el PC.", "fr": "Documents, e-mail, visioconférences, PDF et notes pour travailler sur le PC.", "de": "Dokumente, E-Mail, Videokonferenzen, PDFs und Notizen für die Arbeit am PC.", "ru": "Документы, почта, видеовстречи, PDF и заметки для работы за компьютером.", "tr": "Bilgisayarda çalışmak için belgeler, e-posta, görüntülü toplantılar, PDF'ler ve notlar.", "zh-CN": "文档、邮件、视频会议、PDF 和笔记，满足电脑办公所需。" },
+      "apps": ["libreoffice", "thunderbird", "zoom", "acrobatreader", "notepadplusplus", "obsidian", "7zip"]
+    },
+    {
+      "id": "dev",
+      "name": { "en": "Development", "pt-BR": "Programação", "es": "Programación", "fr": "Développement", "de": "Entwicklung", "ru": "Для разработки", "tr": "Yazılım geliştirme", "zh-CN": "开发" },
+      "description": { "en": "A code editor, Git, Python, Node.js and a modern terminal to start programming.", "pt-BR": "Editor de código, Git, Python, Node.js e um terminal moderno para começar a programar.", "es": "Editor de código, Git, Python, Node.js y una terminal moderna para empezar a programar.", "fr": "Un éditeur de code, Git, Python, Node.js et un terminal moderne pour commencer à programmer.", "de": "Code-Editor, Git, Python, Node.js und ein modernes Terminal für den Einstieg ins Programmieren.", "ru": "Редактор кода, Git, Python, Node.js и современный терминал, чтобы начать программировать.", "tr": "Programlamaya başlamak için kod düzenleyici, Git, Python, Node.js ve modern bir terminal.", "zh-CN": "代码编辑器、Git、Python、Node.js 和现代终端，助你开始编程。" },
+      "apps": ["vscode", "git", "githubdesktop", "python", "nodejs", "windowsterminal", "powershell", "winmerge"]
+    },
+    {
+      "id": "creative",
+      "name": { "en": "Creative", "pt-BR": "Criação", "es": "Creatividad", "fr": "Création", "de": "Kreativ", "ru": "Для творчества", "tr": "Yaratıcılık", "zh-CN": "创作" },
+      "description": { "en": "Image editing, drawing, 3D, audio and video editing, and screen recording.", "pt-BR": "Edição de imagens, desenho, 3D, edição de áudio e vídeo e gravação de tela.", "es": "Edición de imágenes, dibujo, 3D, edición de audio y vídeo, y grabación de pantalla.", "fr": "Retouche d'images, dessin, 3D, montage audio et vidéo, et enregistrement d'écran.", "de": "Bildbearbeitung, Zeichnen, 3D, Audio- und Videoschnitt sowie Bildschirmaufnahme.", "ru": "Редактирование изображений, рисование, 3D, монтаж звука и видео, запись экрана.", "tr": "Görüntü düzenleme, çizim, 3B, ses ve video düzenleme ile ekran kaydı.", "zh-CN": "图像编辑、绘画、3D、音视频剪辑和屏幕录制。" },
+      "apps": ["gimp", "inkscape", "krita", "blender", "audacity", "kdenlive", "obs"]
+    }
+  ]
+}
